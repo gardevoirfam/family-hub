@@ -143,6 +143,8 @@ const changed = () => listeners.forEach(fn => fn());
 const copy = list => list.map(x => ({ ...x, days: x.days ? { ...x.days } : undefined }));
 
 let user = null;
+// Mochi's rehab ticks by day; today starts with the warm-up done.
+const rehab = { [dayKey()]: { warmup: at(0, 7, 45) } };
 const authListeners = new Set();
 
 export const source = {
@@ -175,10 +177,15 @@ export const source = {
     return () => {};
   },
   watchDigest(cb) { cb(digest); return () => {}; },
+  watchRehab(day, cb) { return watch(() => cb({ ...(rehab[day] || {}) })); },
   watchPointsLog(from, cb) {
     return watch(() => cb({ first: pointsLog[0].at, entries: pointsLog.filter(e => e.at >= from).map(e => ({ ...e })) }));
   },
-  async commit({ task, tasks: changedTasks, habit, person, people: changedPeople, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove }) {
+  async commit({ task, tasks: changedTasks, habit, person, people: changedPeople, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove, rehab: rehabTick }) {
+    if (rehabTick) {
+      const day = rehab[rehabTick.day] = rehab[rehabTick.day] || {};
+      if (rehabTick.done) day[rehabTick.id] = new Date(); else delete day[rehabTick.id];
+    }
     if (rewardRemove) rewards.find(r => r.id === rewardRemove.id).active = false;
     if (rewardKeep) rewards.find(r => r.id === rewardKeep.id).keptBy = rewardKeep.keptBy.slice();
     if (claimCreate) claims.unshift({ id: 'c' + Date.now(), ...claimCreate, status: 'pending', createdAt: new Date() });
