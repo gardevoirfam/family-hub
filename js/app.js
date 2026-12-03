@@ -4,6 +4,7 @@ import { renderLogin } from './views/login.js';
 import { renderHome, tickClock } from './views/home.js';
 import { renderPerson } from './views/person.js';
 import { renderRewards } from './views/rewards.js';
+import { renderRehab, paw } from './views/rehab.js';
 import { renderParents, claimDraft, lateTaskDraft } from './views/parents.js';
 import { taskChange, habitChange, claimChange, decideChange, approveClaimChange, maxUnits, rewardType, claimLabel, adjustChange, approveHabitChange, parentHabitDayChange, canParentSet, approveTaskChange, unlockStatus, taskPeople, taskState, opensAt, canTick, canSave, saveDayChange, SAVE_COST, weekStart } from './points.js';
 import { hashPin } from './pin.js';
@@ -26,6 +27,8 @@ const state = {
   pendingTasks: [],
   parentPin: { pinHash: '', pinSalt: '' },
   digest: null,
+  // Today's Mochi rehab ticks: exercise id -> when it was done.
+  rehab: { done: {}, loading: true },
   weather: null,
   openEvent: null,
   claimer: null,
@@ -55,6 +58,7 @@ function parseRoute() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (parts[0] === 'person' && parts[1]) return { name: 'person', id: parts[1] };
   if (parts[0] === 'rewards') return { name: 'rewards' };
+  if (parts[0] === 'rehab') return { name: 'rehab' };
   return { name: 'home' };
 }
 
@@ -137,6 +141,11 @@ function startListeners({ keepData = false } = {}) {
   }, onDataError));
   unsubs.push(source.watchDigest(digest => {
     state.digest = digest;
+    render();
+  }, onDataError));
+  // A new document each day, so the checklist starts fresh every morning.
+  unsubs.push(source.watchRehab(state.day, done => {
+    state.rehab = { done, loading: false };
     render();
   }, onDataError));
   unsubs.push(source.watchParentSettings(settings => {
@@ -416,6 +425,13 @@ async function handleAction(el) {
     return save(decideChange(claim, person, status));
   }
 
+  if (action === 'toggle-rehab') {
+    const day = dayKey();
+    if (day !== state.day) return refreshData();
+    const done = !state.rehab.done[id];
+    return save({ rehab: { day, id, done } });
+  }
+
   const person = personById(state.focus.id);
   if (!person) return;
   if (action === 'toggle-task') {
@@ -491,6 +507,7 @@ function navHtml(route) {
     <div class="logo dark">FH</div>
     ${link('home', '#/home', icons.home, 'Home')}
     ${personBtns}
+    ${link('rehab', '#/rehab', paw(26), 'Mochi Rehab')}
     ${link('rewards', '#/rewards', icons.gift, 'Rewards')}
     <div class="nav-spacer"></div>
     <button type="button" class="nav-btn small" data-action="open-parents">${icons.lock}Parents</button>
@@ -509,6 +526,9 @@ function mainHtml(route) {
       tasks: state.focus.tasks, habits: state.focus.habits, log: state.focus.log, loading: state.focus.loading,
       openNotes: state.openEvent
     });
+  }
+  if (route.name === 'rehab') {
+    return banner + renderRehab({ ...state.rehab, now });
   }
   if (route.name === 'rewards') {
     return banner + renderRewards({

@@ -202,6 +202,17 @@ hidden when there are no sections.
 }
 ```
 
+## `rehab/{day}`
+
+Mochi's daily rehab checklist (the Mochi Rehab tab), one document per day named
+`YYYY-MM-DD` in the iPad's local time, so the list starts fresh each morning. No stars.
+The exercises themselves are listed in `js/rehab.js`. The iPad creates and updates these.
+
+| Field  | Type   | Notes |
+|--------|--------|-------|
+| `day`  | string | Same as the document id. |
+| `done` | map    | Exercise id (e.g. `warmup`) -> timestamp it was ticked. Unticking removes the key. |
+
 ## `roles/{uid}`
 
 One document per login, named by its User UID from Firebase console > Authentication.

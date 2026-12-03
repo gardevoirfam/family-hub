@@ -278,6 +278,18 @@ export const source = {
     }, onError);
   },
 
+  // One day's Mochi rehab ticks (rehab/{YYYY-MM-DD}), as exercise id -> Date.
+  watchRehab(day, cb, onError) {
+    return fs.onSnapshot(fs.doc(db, 'rehab', day), snap => {
+      const x = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : {};
+      const done = {};
+      if (x.done && typeof x.done === 'object') {
+        for (const [k, v] of Object.entries(x.done)) if (v) done[k] = toDate(v);
+      }
+      cb(done);
+    }, onError);
+  },
+
   // The weekly summary for the bottom of the home page, written by the Claude
   // digest routine.
   watchDigest(cb, onError) {
@@ -310,8 +322,14 @@ export const source = {
   // Applies one check-off as a single batch: the task or habit, the person's
   // points and streak, and the matching pointsLog entries. A batch (rather than
   // a transaction) still works offline and syncs when Wi-Fi returns.
-  async commit({ task, tasks, habit, person, people, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove }) {
+  async commit({ task, tasks, habit, person, people, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove, rehab }) {
     const batch = fs.writeBatch(db);
+    // Ticking or unticking one of Mochi's rehab exercises for the day.
+    if (rehab) {
+      batch.set(fs.doc(db, 'rehab', rehab.day),
+        { day: rehab.day, done: { [rehab.id]: rehab.done ? fs.serverTimestamp() : fs.deleteField() } },
+        { merge: true });
+    }
     // A parent removed a reward: it is hidden (active false), not deleted.
     if (rewardRemove) batch.update(fs.doc(db, 'rewards', rewardRemove.id), { active: false });
     // Who wants to keep a weekly reward; the Monday rotation makes it permanent.
