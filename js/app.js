@@ -528,7 +528,7 @@ function mainHtml(route) {
     });
   }
   if (route.name === 'rehab') {
-    return banner + renderRehab({ ...state.rehab, now, openId: state.openEvent });
+    return banner + renderRehab({ ...state.rehab, now });
   }
   if (route.name === 'rewards') {
     return banner + renderRewards({
