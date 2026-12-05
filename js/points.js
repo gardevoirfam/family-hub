@@ -3,11 +3,10 @@
 // each habit's own points per tick (2 if not set), plus the habit's own bonus
 // (if any) the moment it meets its weekly goal (Monday to Sunday). The bonus is
 // doubled when the habit is on a streak (it also met its goal the week before).
-// Once a week, a person can spend points to save one missed day of one habit.
+// Streak saves were removed (2026-12); older "saved" days still count.
 import { startOfDay, addDays, dayKey, daysBetween } from './dates.js';
 
 export const HABIT_POINTS = 2;
-export const SAVE_COST = 4;
 
 // Extra points when a habit meets its weekly goal (0 if not set).
 export function habitBonus(habit) {
@@ -70,22 +69,6 @@ export function canTick(habit, d) {
 
 function goalMet(habit, monday) {
   return weekCount(habit, monday, { approvedOnly: true }) >= habitGoal(habit);
-}
-
-// Whether any of a person's habits already used this week's save.
-export function savedThisWeek(habits, monday) {
-  return habits.some(h => [...Array(7)].some((_, i) => h.days[dayKey(addDays(monday, i))] === 'saved'));
-}
-
-// Whether `person` can spend SAVE_COST points to fill in the missed day d: an
-// earlier day of this week that the habit is for, with the goal not yet met,
-// and no save used on any habit this week.
-export function canSave(habit, habits, person, d, today = new Date()) {
-  const monday = weekStart(today);
-  return startOfDay(d) < startOfDay(today) && startOfDay(d) >= monday
-    && habitOnDay(habit, d) && !habit.days[dayKey(d)]
-    && !goalMet(habit, monday) && !savedThisWeek(habits, monday)
-    && person.points >= SAVE_COST;
 }
 
 // What a job is worth: its full points, or for a late one the stars a parent
@@ -285,14 +268,13 @@ export function uniqueTasks(tasks) {
 }
 
 // The points (and bonus, if this tick meets the weekly goal) for setting or
-// clearing an approved tick on `day`. A save (`saved`) costs SAVE_COST instead
-// of paying the tick's points. A parent's change (`byParent`) to an earlier week
+// clearing an approved tick on `day`. A parent's change (`byParent`) to an earlier week
 // can also start or end the streak that doubles the next week's bonus, so that
 // extra is given or taken back too.
-function habitPointsChange(habit, habits, person, done, day, today, { saved = false, byParent = false } = {}) {
+function habitPointsChange(habit, habits, person, done, day, today, { byParent = false } = {}) {
   const monday = weekStart(day);
   const key = dayKey(day);
-  const mark = saved ? 'saved' : done || undefined;
+  const mark = done || undefined;
   const next = habits.map(h => h.id === habit.id
     ? { ...h, days: { ...h.days, [key]: mark } }
     : h);
@@ -301,9 +283,9 @@ function habitPointsChange(habit, habits, person, done, day, today, { saved = fa
   const after = goalMet(self, monday);
   const logs = [];
   const value = habitPoints(habit);
-  let delta = saved ? -SAVE_COST : done ? value : -value;
-  const what = saved ? `Streak save: ${habit.name}` : byParent ? `${habit.name} (${done ? 'checked' : 'unchecked'} by a parent)` : `${habit.name} (${done ? 'done' : 'unticked'})`;
-  logs.push({ personId: person.id, delta, reason: saved || byParent ? `${what} (${key})` : what });
+  let delta = done ? value : -value;
+  const what = byParent ? `${habit.name} (${done ? 'checked' : 'unchecked'} by a parent)` : `${habit.name} (${done ? 'done' : 'unticked'})`;
+  logs.push({ personId: person.id, delta, reason: byParent ? `${what} (${key})` : what });
   // A habit's bonus is earned by the tick that meets its weekly goal, and
   // taken back if that tick is undone. On a streak it's doubled.
   const streakBonus = weekBonus(habit, monday);
@@ -348,13 +330,6 @@ export function habitChange(habit, habits, person, done, today = new Date()) {
     return { habit: { id: habit.id, day, done, value: 'pending' }, logs: [], delta: 0, pending: done };
   }
   return { habit: { id: habit.id, day, done }, ...habitPointsChange(habit, habits, person, done, today, today) };
-}
-
-// Spending SAVE_COST points to fill in a missed day (a YYYY-MM-DD key) of this
-// week. It counts toward the goal, streak and bonus, but pays no tick points.
-export function saveDayChange(habit, habits, person, day, today = new Date()) {
-  const [y, m, d] = day.split('-').map(Number);
-  return { habit: { id: habit.id, day, done: true, value: 'saved' }, ...habitPointsChange(habit, habits, person, true, new Date(y, m - 1, d, 12), today, { saved: true }) };
 }
 
 // A grown-up's answer to a pending tick on `day` (a YYYY-MM-DD key):
