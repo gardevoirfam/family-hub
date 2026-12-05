@@ -1,6 +1,6 @@
 import { esc, avatar, icons } from '../ui.js';
 import { fmt, addDays, dayKey, daysBetween, inWindow } from '../dates.js';
-import { taskValue, taskView, uniqueTasks, lateLabel, habitStreak, habitPoints, habitGoal, habitBonus, weekBonus, habitDays, habitOnDay, canSave, canParentSet, SAVE_COST, weekCount, weeklyPoints } from '../points.js';
+import { taskValue, taskView, uniqueTasks, lateLabel, habitStreak, habitPoints, habitGoal, habitBonus, weekBonus, habitDays, habitOnDay, canParentSet, weekCount, weeklyPoints } from '../points.js';
 
 const MAX_COMING_UP = 10;
 const check = size => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
@@ -163,10 +163,6 @@ export function habitGrid(habits, p, today, { parent = false, weeksBack = 0 } = 
       }
       if (h.days[key] === 'saved') {
         return `<div class="cell saved-cell" title="Saved with stars">${icons.flame}</div>`;
-      }
-      if (!parent && canSave(h, habits, p, d, today)) {
-        return `<button type="button" class="cell save-cell" data-action="save-habit-day" data-id="${esc(h.id)}" data-day="${key}"
-          aria-label="Save ${esc(h.name)} on ${fmt.weekday(d)} for ${SAVE_COST} stars">${icons.flame}</button>`;
       }
       const future = d > today;
       const style = done ? `background:${p.color};color:#FFFFFF` : '';
