@@ -19,8 +19,8 @@ const people = [
 ];
 
 const events = [
-  { id: 'e1', title: 'Soccer game', place: 'Riverside Park, field 2', notes: 'Shin guards, cleats and a water bottle.', start: at(0, 10), who: ['leo', 'dad'] },
-  { id: 'e2', title: "Jenna's birthday party", place: 'Jump Zone, 123 Main St', notes: 'Bring the wrapped present.\nEveryone jumping needs grip socks.', start: at(0, 14), who: ['maya', 'mom'] },
+  { id: 'e1', title: 'Soccer game', place: 'Riverside Park, field 2', notes: 'Shin guards, cleats and a water bottle.', start: at(0, 10), end: at(0, 11, 30), who: ['leo', 'dad'] },
+  { id: 'e2', title: "Jenna's birthday party", place: 'Jump Zone, 123 Main St', notes: 'Bring the wrapped present.\nEveryone jumping needs grip socks.', start: at(0, 14), end: at(0, 16), who: ['maya', 'mom'] },
   { id: 'e3', title: "Dinner at Grandma's", place: 'Leave by 4:30', start: at(1, 17), who: [] },
   { id: 'e4', title: 'Piano lesson', place: 'Bring the blue book', start: at(2, 16, 30), who: ['maya'] },
   { id: 'e5', title: 'School picture day', place: 'Wear something nice', start: at(3, 0), allDay: true, who: ['maya', 'leo'] },
@@ -68,7 +68,8 @@ tasks.forEach(t => {
 const pastDays = offsets => Object.fromEntries(offsets.map(n => [dayKey(addDays(startOfDay(), -n)), true]));
 const habits = [
   { id: 'maya-reading', personId: 'maya', name: 'Read 20 minutes', order: 1, points: 1, bonus: 2, days: pastDays([1, 2, 3, 5, 6]) },
-  { id: 'maya-piano', personId: 'maya', name: 'Practice piano', order: 2, points: 2, perWeek: 5, bonus: 4, days: pastDays([1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) },
+  { id: 'maya-piano', personId: 'maya', name: 'Practice piano 30 minutes', usual: ['mon', 'tue', 'wed', 'thu', 'fri'], order: 2, points: 2, perWeek: 5, bonus: 4, days: pastDays([1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) },
+  { id: 'maya-chinese', personId: 'maya', name: 'Listen to or watch Chinese', order: 5, points: 1, perWeek: 0, days: pastDays([2, 4]) },
   { id: 'h3', personId: 'maya', name: 'Brush teeth at night', order: 3, days: pastDays([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) },
   { id: 'h4', personId: 'leo', name: 'Brush teeth', order: 1, days: pastDays([1, 2, 3, 4, 5, 6]) },
   { id: 'leo-reading', personId: 'leo', name: 'Read with a grown-up', order: 2, days: pastDays([1, 2, 3, 4, 5, 6]) },
@@ -132,9 +133,23 @@ people.forEach((p, n) => {
 });
 
 const parentSettings = { pinHash: '', pinSalt: 'demo' };
+
+// The kids' planner: Maya and Leo get the planner page.
+const planner = {
+  kids: ['maya', 'leo'],
+  time: {},
+  items: {
+    'chore:feed-fish|leo': { level: 0, mins: 5, esc: 1 },
+    'chore:Check the hamster|leo,maya': { level: 0, mins: 5, esc: 1 },
+    'chore:Clean the basement|leo,maya': { level: 2, mins: 20 },
+    'chore:Return library books|maya': { level: 1, mins: 15, esc: 2 }
+  }
+};
+const plans = {};
 export const DEMO_PIN = '1234';
 
-tasks.forEach(t => { if (!('doneAt' in t)) t.doneAt = null; });
+tasks.forEach(t => { if (!('doneAt' in t)) t.doneAt = null; if (!('choreId' in t)) t.choreId = ''; });
+pointsLog.forEach((e, i) => { e.id = 'log' + i; });
 
 // A tiny in-memory store so check-offs work in demo mode.
 const listeners = new Set();
@@ -178,10 +193,22 @@ export const source = {
   },
   watchDigest(cb) { cb(digest); return () => {}; },
   watchRehab(day, cb) { return watch(() => cb({ ...(rehab[day] || {}) })); },
+  watchPlanner(cb) { return watch(() => cb(JSON.parse(JSON.stringify(planner)))); },
+  watchPlan(personId, day, cb) { return watch(() => cb(plans[`${personId}_${day}`] ? { moved: [], planStars: 0, ...plans[`${personId}_${day}`] } : null)); },
   watchPointsLog(from, cb) {
     return watch(() => cb({ first: pointsLog[0].at, entries: pointsLog.filter(e => e.at >= from).map(e => ({ ...e })) }));
   },
-  async commit({ task, tasks: changedTasks, habit, person, people: changedPeople, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove, rehab: rehabTick }) {
+  async commit({ task, tasks: changedTasks, habit, person, people: changedPeople, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove, rehab: rehabTick, plan, plannerSettings }) {
+    if (plan) {
+      const id = `${plan.personId}_${plan.day}`;
+      const doc = plans[id] = plans[id] || {};
+      for (const k of ['picked', 'moved', 'planning', 'planStars']) if (k in plan) doc[k] = Array.isArray(plan[k]) ? plan[k].slice() : plan[k];
+      if (plan.start) doc.startedAt = new Date();
+    }
+    if (plannerSettings) {
+      if (plannerSettings.time) Object.assign(planner.time, plannerSettings.time);
+      for (const [k, v] of Object.entries(plannerSettings.items || {})) planner.items[k] = { ...(planner.items[k] || {}), ...v };
+    }
     if (rehabTick) {
       const day = rehab[rehabTick.day] = rehab[rehabTick.day] || {};
       if (rehabTick.done) day[rehabTick.id] = new Date(); else delete day[rehabTick.id];
@@ -209,7 +236,7 @@ export const source = {
     for (const p of [person, ...(changedPeople || [])].filter(Boolean)) {
       Object.assign(people.find(x => x.id === p.id), { points: p.points, streak: p.streak });
     }
-    for (const log of logs || []) pointsLog.push({ ...log, at: new Date() });
+    for (const log of logs || []) pointsLog.push({ ...log, id: 'log' + pointsLog.length, at: new Date() });
     changed();
   }
 };

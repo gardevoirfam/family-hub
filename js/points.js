@@ -33,9 +33,12 @@ export function habitOnDay(habit, d) {
   return habitDays(habit).includes(new Date(d).getDay());
 }
 
-// Ticks needed per week: perWeek if set, else one per allowed day.
+// Ticks needed per week: perWeek if set, else one per allowed day. perWeek 0
+// is an optional habit with no weekly goal (no bonus or streak, ticks still
+// earn stars).
 export function habitGoal(habit) {
   const max = habitDays(habit).length;
+  if (habit.perWeek === 0) return 0;
   return Number.isInteger(habit.perWeek) ? Math.min(max, Math.max(1, habit.perWeek)) : max;
 }
 
@@ -68,7 +71,8 @@ export function canTick(habit, d) {
 }
 
 function goalMet(habit, monday) {
-  return weekCount(habit, monday, { approvedOnly: true }) >= habitGoal(habit);
+  const goal = habitGoal(habit);
+  return goal > 0 && weekCount(habit, monday, { approvedOnly: true }) >= goal;
 }
 
 // What a job is worth: its full points, or for a late one the stars a parent
@@ -245,7 +249,7 @@ export function tickedLate(task) {
 
 // Copies of the same task for the same people: one chore from the schedule,
 // one before/after-event rule, or tasks with the same title.
-function taskKey(task) {
+export function taskKey(task) {
   return `${task.choreId || task.readyId || task.title}|${[...(task.personIds || [])].sort().join(',')}`;
 }
 
@@ -498,7 +502,7 @@ function parseDay(key) {
 
 // How many ticks a goal needs.
 function unlockNeed(goal, habit) {
-  if (goal.times === 'goal') return habit ? habitGoal(habit) : 1;
+  if (goal.times === 'goal') return habit ? Math.max(1, habitGoal(habit)) : 1;
   return Math.max(1, Number(goal.times) || 1);
 }
 

@@ -52,8 +52,9 @@ readable ids (for example `maya`) make the data easier to work with.
 | `name`     | string | |
 | `order`    | number | Optional sort order on the person page. |
 | `points`   | int    | Optional. Points per tick (default 2). |
-| `perWeek`  | int    | Optional. Ticks needed per Monday-to-Sunday week, 1 to 7 (default: every day, or every day in `weekdays`). It is a goal, not a limit: ticks past it still earn their points (the bonus is paid once, when the goal is met). Each habit has its own streak: weeks in a row in which it met its goal (shown with a flame next to the habit). |
+| `perWeek`  | int    | Optional. Ticks needed per Monday-to-Sunday week, 0 to 7 (0: an optional habit with no weekly goal, no bonus or streak; ticks still earn points) (default: every day, or every day in `weekdays`). It is a goal, not a limit: ticks past it still earn their points (the bonus is paid once, when the goal is met). Each habit has its own streak: weeks in a row in which it met its goal (shown with a flame next to the habit). |
 | `weekdays` | string[] | Optional. The days the habit is for, e.g. `["sat"]` or `["mon", "wed", "fri"]`. It can only be ticked on those days; other days are blank. Without it, every day. `perWeek` defaults to the number of these days. |
+| `usual`    | string[] | Optional. The habit's usual days, e.g. `["mon", "tue", "wed", "thu", "fri"]` for homework. Ticks on other days still count (make-up days). Parent controls warn when the goal now needs make-up days, and mark it critical or red alert when the week can't spare a day or the goal can't be met. Without it, every day it is for. |
 | `needsApproval` | bool | Ignored since December 2026 (honor system): ticks pay right away. Older `"pending"` days can still be approved or declined in the Parents panel. |
 | `bonus`    | int    | Optional. Extra points earned by the tick that meets this habit's weekly goal (default 0, no bonus). Doubled (not compounding) when the habit also met its goal the week before, e.g. 4, 8, 8. Unticking that day takes it back. |
 | `days`     | map    | Keys are local dates `YYYY-MM-DD`, value `true` when done (or `"pending"` while waiting for approval), or `"saved"` on older days that were filled in with a streak save (removed in December 2026; those days still count toward the goal, streak and bonus). In Parent controls a parent can check or uncheck any day from last Monday through today on the same squares the person page uses; that gives or takes back its points and any weekly bonus (logged as "... (checked by a parent) (YYYY-MM-DD)" or "... (unchecked by a parent) (YYYY-MM-DD)"). A parent's check is never `"pending"`, and checking a pending day approves it. The iPad may change it. |
@@ -201,6 +202,33 @@ hidden when there are no sections.
   ]
 }
 ```
+
+## `planner/settings`
+
+The kids' planner (the kid page: plan the day, then work the list). Written by the iPad from Parent controls, or by the task login.
+
+| Field   | Type   | Notes |
+|---------|--------|-------|
+| `time`  | map    | Minutes after midnight unless noted: `from` (930, school days start 3:30 PM), `target` (1080, aim to be done by 6:00 PM), `to` (1200, latest 8:00 PM; target to latest is extra time), `buffer` (15 min to get ready before an activity), `weekend` (150 min of task time on Sat and Sun), `planBy` (540, plan before 9:00 AM for stars), `planStars` (1). Missing fields use these defaults. |
+| `items` | map    | Per chore or habit: `{ level, mins, esc }`. Keys: `chore:<choreId or title>|<sorted personIds>` (one key for a shared chore) or `habit:<habit id>`. `level` 0 High, 1 Medium (default), 2 Low, 3 Optional. `mins` default 10 for chores, 20 for habits (or the minutes in the name, e.g. "Practice piano 30 minutes"). `esc`: days not done (late, or ready again) before a chore moves up to High; 0 never. Habits picked by the kid always count as Medium. |
+| `kids`  | string[] | Optional. Who gets the planner page. Default: everyone with habits. |
+
+A kid's task time each day: school days, the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each; weekends, `weekend` minutes laid out from when the list starts, skipping events.
+
+## `plans/{personId}_{YYYY-MM-DD}`
+
+One kid's plan for one day, written by the iPad.
+
+| Field       | Type      | Notes |
+|-------------|-----------|-------|
+| `personId`, `day` | string | Match the document id. |
+| `picked`    | string[]  | Habit ids the kid added for today. |
+| `moved`     | string[]  | Planner item keys (see `items` above) that didn't fit and moved to tomorrow. Habits moved here start out picked the next day. |
+| `planning`  | bool      | True while the kid went back to change a started plan. |
+| `startedAt` | timestamp | When the list was first started. |
+| `planStars` | int       | Stars given for planning before `planBy` (once a day, also in pointsLog as "Planned the day"). |
+
+Parents take stars back for a tick in Parent controls; that writes a pointsLog entry with reason `Taken back: <the tick's reason>`.
 
 ## `rehab/{day}`
 

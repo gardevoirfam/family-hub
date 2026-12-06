@@ -214,7 +214,7 @@ function keptSection(rewards) {
       </section>`;
 }
 
-function controls({ people, claims, rewards = [], allHabits = [], pendingTasks = [], log, edits = {}, habitPerson, habitWeek = 0 }) {
+function controls({ people, claims, rewards = [], allHabits = [], pendingTasks = [], log, edits = {}, habitPerson, habitWeek = 0, planner = { top: '', bottom: '' } }) {
   const byId = new Map(people.map(p => [p.id, p]));
   const pending = claims.filter(c => c.status === 'pending');
   const ticks = pendingHabitTicks(allHabits);
@@ -235,6 +235,7 @@ function controls({ people, claims, rewards = [], allHabits = [], pendingTasks =
             <button type="button" class="step" data-action="adjust" data-id="${esc(p.id)}" data-delta="1" aria-label="Give ${esc(p.name)} 1 star">+1</button>
           </div>`).join('') || '<p class="note">No one is set up yet.</p>'}
       </section>
+      ${planner.top}
       ${pendingTasks.length ? `
         <section class="stack" style="gap:10px">
           <h3>Tasks waiting for OK</h3>
@@ -263,6 +264,7 @@ function controls({ people, claims, rewards = [], allHabits = [], pendingTasks =
       </section>
       ${keptSection(rewards)}
       ${habitSection(people, allHabits, habitPerson, habitWeek)}
+      ${planner.bottom}
       ${log.length ? `
         <section class="stack" style="gap:6px">
           <h3>Changes this visit</h3>

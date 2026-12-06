@@ -175,16 +175,17 @@ export function habitGrid(habits, p, today, { parent = false, weeksBack = 0 } = 
     const onDays = allowed.length < 7 ? week.filter(d => allowed.includes(d.getDay())).map(d => fmt.weekday(d)).join(', ') : '';
     // A habit due every allowed day (and with no bonus) names its days, or
     // says "Daily"; others show progress toward the weekly goal.
-    const goalText = goal === allowed.length && !bonus
+    const goalText = goal === 0 ? `${count} done · no goal`
+      : goal === allowed.length && !bonus
       ? (onDays || 'Daily')
       : `${count} of ${goal}${approved >= goal ? ' ✓' : ''}`;
     const label = (onDays ? `on ${onDays}, ` : goal === 7 ? 'every day, ' : '')
-      + (goal < allowed.length ? `${goal} times a week, ` : '')
+      + (goal === 0 ? 'no weekly goal, ' : goal < allowed.length ? `${goal} times a week, ` : '')
       + `${count} done this week, ${habitPoints(h)} stars` + (bonus ? `, ${bonus} star bonus for the week${doubled ? ' (doubled for the streak)' : ''}` : '')
       + (streak ? `, ${streak} ${streak === 1 ? 'week' : 'weeks'} in a row` : '');
     const flame = streak ? `<span class="habit-streak" title="${streak} ${streak === 1 ? 'week' : 'weeks'} in a row">${icons.flame}${streak}</span>` : '';
     return `<div class="habit-name"><span class="habit-title">${esc(h.name)}${flame}</span>
-      <span class="habit-meta ${approved >= goal ? 'met' : ''}" title="${esc(label)}">${goalText} · +${habitPoints(h)}${bonus ? ` · bonus ${bonus}` : ''}${count > approved ? ' · waiting for OK' : ''}</span></div>${cells}`;
+      <span class="habit-meta ${goal > 0 && approved >= goal ? 'met' : ''}" title="${esc(label)}">${goalText} · +${habitPoints(h)}${bonus ? ` · bonus ${bonus}` : ''}${count > approved ? ' · waiting for OK' : ''}</span></div>${cells}`;
   }).join('');
   return `<div class="habit-grid"><div></div>${head}${rows}</div>`;
 }
