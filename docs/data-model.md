@@ -213,7 +213,7 @@ The kids' planner (the kid page: plan the day, then work the list). Written by t
 | `items` | map    | Per chore or habit: `{ level, mins, esc }`. Keys: `chore:<choreId or title>|<sorted personIds>` (one key for a shared chore) or `habit:<habit id>`. `level` 0 High, 1 Medium (default), 2 Low, 3 Optional. `mins` default 10 for chores, 20 for habits (or the minutes in the name, e.g. "Practice piano 30 minutes"). `esc`: days not done (late, or ready again) before a chore moves up to High; 0 never. Habits picked by the kid always count as Medium. |
 | `kids`  | string[] | Optional. Who gets the planner page. Default: everyone with habits. |
 
-A kid's task time each day is a time bank to use any time; `target` is the time to try to be done by, and kids can keep working after it. School days: the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each. Weekends: `weekend` minutes. The bank goes down by the minutes of each item ticked. Items past the bank move to tomorrow; a plan longer than the free time left before `target` only gets a warning.
+A kid's task time each day is a time bank to use any time; `target` is the time to try to be done by, and kids can keep working after it. School days: the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each. Weekends: `weekend` minutes. The bank goes down by the minutes of each item ticked. A plan longer than the bank, or than the free time left before `target`, only gets a warning; picked items always stay on the list.
 
 ## `plans/{personId}_{YYYY-MM-DD}`
 

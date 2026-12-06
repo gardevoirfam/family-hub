@@ -178,11 +178,11 @@ function planPhase(p, m, habits, today, plan, ui) {
   const room = m.cap;
   const warnings = planWarnings({ habits, picked: m.picked, today, layout, dt, time, options: m.options });
   const allMet = habits.length && habits.every(h => { const w = habitWeek(h, today); return !w.goal || w.count >= w.goal; });
-  const finish = layout.fit === 'over' ? `Some of it won’t fit in your time today. See “Won’t fit today”.`
+  const finish = layout.fit === 'over' ? `Over your time bank by ${fmtMins(layout.mins - room)}`
     : !layout.mins ? 'Nothing on your list yet.'
     : layout.fit === 'extra' ? `${fmtMins(Math.max(0, room - layout.mins))} to spare, but you’d go past ${clockAP(time.target)}`
     : `${fmtMins(room - layout.mins)} to spare`;
-  const finishCls = layout.fit === 'over' ? 'over' : layout.fit === 'extra' ? 'extra' : 'ok';
+  const finishCls = layout.fit === 'ok' ? 'ok' : 'extra';
   const pct = Math.min(100, Math.round(layout.mins / Math.max(room, 1) * 100));
   return `
     <section class="card k-step" aria-labelledby="plan-h">
