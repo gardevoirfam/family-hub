@@ -288,7 +288,7 @@ function savePlannerItem(key, kind, title, patch) {
 function startList(person, force) {
   const args = kidArgs(person);
   const m = kidModel(args);
-  const warnings = planWarnings({ habits: state.focus.habits, picked: m.picked, today: args.today, layout: m.layout, dt: m.planDt, time: m.time });
+  const warnings = planWarnings({ habits: state.focus.habits, picked: m.picked, today: args.today, layout: m.layout, dt: m.planDt, time: m.time, options: m.options });
   if (warnings.length && !force) {
     state.kidUi.warnOpen = true;
     render();
@@ -297,7 +297,8 @@ function startList(person, force) {
   const plan = state.focus.plan;
   const overflow = m.layout.overflow;
   const moved = [...new Set([...m.moved, ...overflow.map(i => i.key)])];
-  const picked = m.picked.filter(id => !overflow.some(i => i.kind === 'habit' && i.id === id));
+  // Picked habits are saved by id and chores by key.
+  const picked = m.picked.filter(id => !overflow.some(i => (i.kind === 'habit' ? i.id : i.key) === id));
   const change = { plan: { personId: person.id, day: dayKey(args.today), picked, moved, planning: false } };
   if (!plan || !plan.startedAt) change.plan.start = true;
   const t = m.time;
@@ -596,6 +597,14 @@ async function handleAction(el) {
     const moved = m.moved.filter(k => k !== 'habit:' + id);
     state.kidUi.warnOpen = false;
     return save({ plan: { personId: person.id, day: dayKey(), picked, moved } });
+  }
+  if (action === 'pick-chore') {
+    const key = el.dataset.key;
+    if (!key) return;
+    const m = kidModel(kidArgs(person));
+    const picked = m.picked.includes(key) ? m.picked.filter(x => x !== key) : [...m.picked, key];
+    state.kidUi.warnOpen = false;
+    return save({ plan: { personId: person.id, day: dayKey(), picked, moved: m.moved.filter(k => k !== key) } });
   }
   if (action === 'start-list') return startList(person, false);
   if (action === 'start-anyway') return startList(person, true);

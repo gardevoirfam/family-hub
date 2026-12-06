@@ -186,7 +186,7 @@ function settingsSection({ kids, kid, settings, tasks, habits, people, events })
       <div class="pp-week">${week}</div>
       <p class="note" style="font-size:14px">Activities count for a kid when the calendar event names them, or names no one.</p>
       <h3 style="font-size:16px">${esc(kid.name)}'s chores and habits</h3>
-      <p class="note" style="font-size:14px">${LEVELS.map(l => `${l.name}: ${l.note}`).join(' ')} Habits the kid adds for today count as Medium.</p>
+      <p class="note" style="font-size:14px">${LEVELS.map(l => `${l.name}: ${l.note}`).join(' ')} Habits and chores the kid adds for today keep their level; habits count as Medium.</p>
       ${items || '<p class="note">Nothing yet.</p>'}
     </section>`;
 }

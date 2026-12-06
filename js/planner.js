@@ -20,8 +20,8 @@ export const WEEKEND_FROM = 540;
 
 export const LEVELS = [
   { name: 'High', note: 'Always on the list. Do first.' },
-  { name: 'Medium', note: 'Do first too.' },
-  { name: 'Low', note: 'Locked until High and Medium are done, or time is too short for them.' },
+  { name: 'Medium', note: 'The kid picks it, like a habit. Done first.' },
+  { name: 'Low', note: 'The kid picks it. Locked until High and Medium are done, or time is too short for them.' },
   { name: 'Optional', note: 'Locked the same way. Extra stars; doesn’t count toward “all done”.' }
 ];
 export const ESCALATE_STEPS = [0, 1, 2, 3];
@@ -266,14 +266,15 @@ function daysMissed(t, now) {
   return 0;
 }
 
-// Everything on a kid's list today, in order: chores (late, ready again, and
-// due today, from sortTasks) and the habits they picked (or already did).
-// Each item has its level, minutes, why line and rank. Items moved to
-// tomorrow come back separately as `moved`.
-//   chores: tasks from taskView, already one copy each
-//   picked: habit ids the kid added for today
+// Everything on a kid's list today, in order: High chores (always on it,
+// including ones moved up after days not done), the chores and habits they
+// picked, and anything already done today. Each item has its level, minutes,
+// why line and rank. Chores they could pick come back as `options`, and
+// items moved to tomorrow as `moved`.
+//   chores: tasks from taskView (late, ready again and due today), one copy each
+//   picked: habit ids and chore keys the kid added for today
 export function buildList({ person, people, chores, habits, picked, moved = [], settings, today, now, dayStart, dayEnd }) {
-  const items = [];
+  const items = [], options = [];
   const name = id => (people.find(p => p.id === id) || {}).name || 'someone else';
   for (const t of chores) {
     if (t.later) continue;
@@ -292,10 +293,13 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
     }
     const done = t.done || t.pending;
     if (done && t.onlyOne && t.doneBy && t.doneBy !== person.id) why = `Done by ${name(t.doneBy)}`;
-    items.push({
+    const item = {
       kind: 'chore', key, id: t.id, task: t, title: t.title, notes: t.notes, pts: taskValue(t),
-      done, level, mins: s.mins, why, urgent, rank: [level, sub, t.due ? t.due.getTime() : Infinity]
-    });
+      done, level, mustDo: level === 0, mins: s.mins, why, urgent, dueToday: !!(t.overdue || (t.due && t.due < dayEnd)),
+      rank: [level, sub, t.due ? t.due.getTime() : Infinity]
+    };
+    if (done || level === 0 || picked.includes(key)) items.push(item);
+    else options.push(item);
   }
   const key = dayKey(today);
   for (const h of habits) {
@@ -312,8 +316,9 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
   }
   const cmp = (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2] || a.title.localeCompare(b.title);
   items.sort(cmp);
+  options.sort(cmp);
   const movedItems = items.filter(i => moved.includes(i.key) && !i.done);
-  return { items: items.filter(i => !movedItems.includes(i)), moved: movedItems };
+  return { items: items.filter(i => !movedItems.includes(i)), moved: movedItems, options };
 }
 
 // Lays the open items into the kid's free time, in list order, from
@@ -359,8 +364,14 @@ export function layoutDay(items, dt, startMin) {
 // The plan's warnings before the list starts: habits that would miss their
 // goal (or need make-up days) if skipped today, things that won't fit, and
 // plans that run into extra time.
-export function planWarnings({ habits, picked, today, layout, dt, time }) {
+export function planWarnings({ habits, picked, today, layout, dt, time, options = [] }) {
   const out = [];
+  for (const c of options) {
+    if (c.level > 1 || !c.dueToday) continue;
+    out.push({ tone: 'amber', text: c.task.overdue
+      ? `${c.title} is already late. If you skip it, it stays late.`
+      : `${c.title} is due today. If you skip it, it will be late tomorrow.` });
+  }
   for (const h of habits) {
     if (picked.includes(h.id) || h.days[dayKey(today)]) continue;
     const now0 = habitNow(h, today);
