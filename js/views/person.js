@@ -1,6 +1,6 @@
 import { esc, avatar, icons } from '../ui.js';
 import { fmt, addDays, dayKey, daysBetween, inWindow } from '../dates.js';
-import { taskValue, taskView, uniqueTasks, lateLabel, habitStreak, habitPoints, habitGoal, habitBonus, weekBonus, habitDays, habitOnDay, canSave, canParentSet, SAVE_COST, weekCount, weeklyPoints } from '../points.js';
+import { taskValue, taskView, uniqueTasks, lateLabel, habitStreak, habitPoints, habitGoal, habitBonus, weekBonus, habitDays, habitOnDay, canParentSet, weekCount, weeklyPoints } from '../points.js';
 
 const MAX_COMING_UP = 10;
 const check = size => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
@@ -164,10 +164,6 @@ export function habitGrid(habits, p, today, { parent = false, weeksBack = 0 } = 
       if (h.days[key] === 'saved') {
         return `<div class="cell saved-cell" title="Saved with stars">${icons.flame}</div>`;
       }
-      if (!parent && canSave(h, habits, p, d, today)) {
-        return `<button type="button" class="cell save-cell" data-action="save-habit-day" data-id="${esc(h.id)}" data-day="${key}"
-          aria-label="Save ${esc(h.name)} on ${fmt.weekday(d)} for ${SAVE_COST} stars">${icons.flame}</button>`;
-      }
       const future = d > today;
       const style = done ? `background:${p.color};color:#FFFFFF` : '';
       return `<div class="cell ${future ? 'future' : done ? '' : 'missed'}" style="${style}" aria-hidden="true">${done ? check(20) : ''}</div>`;
@@ -179,16 +175,17 @@ export function habitGrid(habits, p, today, { parent = false, weeksBack = 0 } = 
     const onDays = allowed.length < 7 ? week.filter(d => allowed.includes(d.getDay())).map(d => fmt.weekday(d)).join(', ') : '';
     // A habit due every allowed day (and with no bonus) names its days, or
     // says "Daily"; others show progress toward the weekly goal.
-    const goalText = goal === allowed.length && !bonus
+    const goalText = goal === 0 ? `${count} done · no goal`
+      : goal === allowed.length && !bonus
       ? (onDays || 'Daily')
       : `${count} of ${goal}${approved >= goal ? ' ✓' : ''}`;
     const label = (onDays ? `on ${onDays}, ` : goal === 7 ? 'every day, ' : '')
-      + (goal < allowed.length ? `${goal} times a week, ` : '')
+      + (goal === 0 ? 'no weekly goal, ' : goal < allowed.length ? `${goal} times a week, ` : '')
       + `${count} done this week, ${habitPoints(h)} stars` + (bonus ? `, ${bonus} star bonus for the week${doubled ? ' (doubled for the streak)' : ''}` : '')
       + (streak ? `, ${streak} ${streak === 1 ? 'week' : 'weeks'} in a row` : '');
     const flame = streak ? `<span class="habit-streak" title="${streak} ${streak === 1 ? 'week' : 'weeks'} in a row">${icons.flame}${streak}</span>` : '';
     return `<div class="habit-name"><span class="habit-title">${esc(h.name)}${flame}</span>
-      <span class="habit-meta ${approved >= goal ? 'met' : ''}" title="${esc(label)}">${goalText} · +${habitPoints(h)}${bonus ? ` · bonus ${bonus}` : ''}${count > approved ? ' · waiting for OK' : h.needsApproval ? ' · needs OK' : ''}</span></div>${cells}`;
+      <span class="habit-meta ${goal > 0 && approved >= goal ? 'met' : ''}" title="${esc(label)}">${goalText} · +${habitPoints(h)}${bonus ? ` · bonus ${bonus}` : ''}${count > approved ? ' · waiting for OK' : ''}</span></div>${cells}`;
   }).join('');
   return `<div class="habit-grid"><div></div>${head}${rows}</div>`;
 }
@@ -205,7 +202,7 @@ export function renderPerson({ person: p, people = [], tasks, habits, log, loadi
     : `${done} of ${due.length} tasks done today`;
   const weekly = log ? weeklyPoints(log.entries, today, log.first) : null;
   const groups = [
-    { label: 'Late', note: 'Most overdue first. Still worth full stars; a grown-up checks it', cls: 'late', list: sections.late },
+    { label: 'Late', note: 'Most overdue first. Still worth full stars', cls: 'late', list: sections.late },
     { label: 'Not done in a while', note: 'Ready again for a few days', cls: 'late', list: sections.stale },
     { label: 'Today', note: '', cls: '', list: sections.today },
     { label: 'Coming up', note: '', cls: '', list: sections.later },

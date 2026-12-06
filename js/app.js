@@ -3,10 +3,13 @@ import { startOfDay, addDays, dayKey, fmt } from './dates.js';
 import { renderLogin } from './views/login.js';
 import { renderHome, tickClock } from './views/home.js';
 import { renderPerson } from './views/person.js';
+import { renderKid, kidModel, tickCountdown } from './views/kid.js';
+import { plannerParentSections, TAKEN } from './views/planner-parents.js';
+import { plannerSettings, plannerKids, planWarnings, ESCALATE_STEPS, itemSettings, choreKey } from './planner.js';
 import { renderRewards } from './views/rewards.js';
 import { renderRehab, paw } from './views/rehab.js';
 import { renderParents, claimDraft, lateTaskDraft } from './views/parents.js';
-import { taskChange, habitChange, claimChange, decideChange, approveClaimChange, maxUnits, rewardType, claimLabel, adjustChange, approveHabitChange, parentHabitDayChange, canParentSet, approveTaskChange, unlockStatus, taskPeople, taskState, opensAt, canTick, canSave, saveDayChange, SAVE_COST, weekStart } from './points.js';
+import { taskChange, habitChange, claimChange, decideChange, approveClaimChange, maxUnits, rewardType, claimLabel, adjustChange, approveHabitChange, parentHabitDayChange, canParentSet, approveTaskChange, unlockStatus, taskPeople, taskState, opensAt, canTick, weekStart } from './points.js';
 import { hashPin } from './pin.js';
 import { loadWeather } from './weather.js';
 
@@ -36,12 +39,18 @@ const state = {
   claimQty: {},
   // The Parents dialog. Unlocking lasts until it is closed.
   parents: { open: false, unlocked: false, pin: '', pinError: false, log: [], edits: {}, habitPerson: null, habitWeek: 0 },
+  // The kids' planner settings (planner/settings), with defaults filled in.
+  planner: plannerSettings(null),
+  // Everyone's pointsLog from the last week, while Parent controls are open.
+  parentLog: null,
+  // The kid page's "check your plan" box.
+  kidUi: { warnOpen: false },
   loading: { people: true, events: true, tasks: true, rewards: true },
   error: '',
   day: dayKey(),
   login: { error: '', busy: false, username: '' },
   // The person page's own data, loaded while that page is open.
-  focus: { id: null, tasks: [], habits: [], log: null, loading: { tasks: true, habits: true } },
+  focus: { id: null, tasks: [], habits: [], log: null, plan: null, yesterdayPlan: null, loading: { tasks: true, habits: true, plan: true } },
   toast: ''
 };
 
@@ -51,6 +60,7 @@ let unsubs = [];
 let unlockUnsub = null;
 let unlockKey = null;
 let focusUnsubs = [];
+let parentLogUnsub = null;
 let toastTimer = null;
 let shell = null;
 
@@ -148,6 +158,10 @@ function startListeners({ keepData = false } = {}) {
     state.rehab = { done, loading: false };
     render();
   }, onDataError));
+  unsubs.push(source.watchPlanner(x => {
+    state.planner = plannerSettings(x);
+    render();
+  }, onDataError));
   unsubs.push(source.watchParentSettings(settings => {
     state.parentPin = settings;
     render();
@@ -157,7 +171,7 @@ function startListeners({ keepData = false } = {}) {
 function stopFocus() {
   focusUnsubs.forEach(u => u());
   focusUnsubs = [];
-  state.focus = { id: null, tasks: [], habits: [], log: null, loading: { tasks: true, habits: true } };
+  state.focus = { id: null, tasks: [], habits: [], log: null, plan: null, yesterdayPlan: null, loading: { tasks: true, habits: true, plan: true } };
 }
 
 // Keeps the person page's listeners in step with the route.
@@ -183,6 +197,19 @@ function syncFocus(route, { refresh = false } = {}) {
     if (state.focus.id !== id) return;
     state.focus.habits = list.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
     state.focus.loading.habits = false;
+    render();
+  }, onDataError));
+  // Today's plan, and yesterday's (for anything moved to today).
+  const today = startOfDay();
+  focusUnsubs.push(source.watchPlan(id, dayKey(today), plan => {
+    if (state.focus.id !== id) return;
+    state.focus.plan = plan;
+    state.focus.loading.plan = false;
+    render();
+  }, onDataError));
+  focusUnsubs.push(source.watchPlan(id, dayKey(addDays(today, -1)), plan => {
+    if (state.focus.id !== id) return;
+    state.focus.yesterdayPlan = plan;
     render();
   }, onDataError));
   // This week and the four full weeks before it, for the weekly stars.
@@ -213,7 +240,71 @@ async function save(change, okToast) {
 
 function closeParents() {
   state.parents = { open: false, unlocked: false, pin: '', pinError: false, log: [], edits: {}, habitPerson: null, habitWeek: 0 };
+  stopParentLog();
   render();
+}
+
+// The last week of everyone's ticks, for Recent ticks in Parent controls.
+function startParentLog() {
+  stopParentLog();
+  parentLogUnsub = source.watchPointsLog(addDays(startOfDay(), -8), ({ entries }) => {
+    state.parentLog = entries;
+    render();
+  }, onDataError);
+}
+function stopParentLog() {
+  if (parentLogUnsub) parentLogUnsub();
+  parentLogUnsub = null;
+  state.parentLog = null;
+}
+
+function kids() {
+  return plannerKids(state.people, state.allHabits, state.planner);
+}
+
+// Everything kidModel needs for the kid whose page is open.
+function kidArgs(person) {
+  const now = new Date();
+  return {
+    ...dayBounds(), now, person, people: state.people,
+    tasks: state.focus.tasks, habits: state.focus.habits, events: state.events,
+    settings: state.planner, plan: state.focus.plan, yesterdayPlan: state.focus.yesterdayPlan
+  };
+}
+
+// Saves a change to one planner item's settings (shared chores have one key).
+function savePlannerItem(key, kind, title, patch) {
+  const current = itemSettings(state.planner, key, kind, title);
+  return save({ plannerSettings: { items: { [key]: { ...current, ...patch } } } });
+}
+
+// Starts (or goes back to) the kid's list. Items that won't fit move to
+// tomorrow; planning before the plan-by time earns the planning stars once.
+function startList(person, force) {
+  const args = kidArgs(person);
+  const m = kidModel(args);
+  const warnings = planWarnings({ habits: state.focus.habits, picked: m.picked, today: args.today, layout: m.layout, dt: m.planDt, time: m.time });
+  if (warnings.length && !force) {
+    state.kidUi.warnOpen = true;
+    render();
+    return;
+  }
+  const plan = state.focus.plan;
+  const overflow = m.layout.overflow;
+  const moved = [...new Set([...m.moved, ...overflow.map(i => i.key)])];
+  const picked = m.picked.filter(id => !overflow.some(i => i.kind === 'habit' && i.id === id));
+  const change = { plan: { personId: person.id, day: dayKey(args.today), picked, moved, planning: false } };
+  if (!plan || !plan.startedAt) change.plan.start = true;
+  const t = m.time;
+  let toast = '';
+  if (t.planStars > 0 && !(plan && plan.planStars) && m.nowMin < t.planBy) {
+    change.plan.planStars = t.planStars;
+    change.person = { id: person.id, points: person.points + t.planStars, streak: person.streak };
+    change.logs = [{ personId: person.id, delta: t.planStars, reason: 'Planned the day' }];
+    toast = `Planned before ${fmt.time(new Date(2000, 0, 1, 0, t.planBy))}! +${t.planStars} ${t.planStars === 1 ? 'star' : 'stars'}`;
+  }
+  state.kidUi.warnOpen = false;
+  return save(change, toast || (overflow.length ? `${overflow.length} moved to tomorrow. Let's go!` : "Let's go!"));
 }
 
 async function pressPinKey(key) {
@@ -239,6 +330,7 @@ async function pressPinKey(key) {
       return save({ tasks: removal.ids.map(tid => ({ id: tid, remove: true })) }, `Deleted “${removal.title}”.`);
     }
     state.parents = { ...state.parents, unlocked: true, pin: '' };
+    startParentLog();
     render();
   }
 }
@@ -425,6 +517,59 @@ async function handleAction(el) {
     return save(decideChange(claim, person, status));
   }
 
+  if (action === 'take-back' && state.parents.unlocked) {
+    const entry = (state.parentLog || []).find(e => e.id === id);
+    const person = entry && personById(entry.personId);
+    if (!entry || !person) return;
+    const amount = Math.min(entry.delta, person.points);
+    state.parents.log = [`${person.name}: took back ${amount} ${amount === 1 ? 'star' : 'stars'} for ${entry.reason}`, ...state.parents.log].slice(0, 4);
+    return save({
+      person: { id: person.id, points: person.points - amount, streak: person.streak },
+      // Logged even when 0 stars could be taken, so the tick shows as taken back.
+      logs: [{ personId: person.id, delta: -amount, reason: TAKEN + entry.reason }]
+    });
+  }
+  if (action === 'catch-done' && state.parents.unlocked) {
+    const task = state.tasks.find(t => t.id === id);
+    if (!task || task.done) return;
+    const who = el.dataset.person ? personById(el.dataset.person) : null;
+    const people = who ? [who] : taskPeople(task, personById);
+    if (!people.length) return;
+    const change = taskChange(task, people, true);
+    if (task.onlyOne) change.task.doneBy = people[0].id;
+    state.parents.log = [`${people.map(p => p.name).join(' and ')}: ${task.title} marked done, +${change.delta}`, ...state.parents.log].slice(0, 4);
+    return save(change);
+  }
+  if (action === 'catch-skip' && state.parents.unlocked) {
+    state.parents.log = [`Skipped: ${el.dataset.title || 'a chore'}`, ...state.parents.log].slice(0, 4);
+    return save({ tasks: [{ id, remove: true }] });
+  }
+  if (action === 'planner-kid' && state.parents.unlocked) {
+    state.parents.plannerKid = id;
+    render();
+    return;
+  }
+  if (action === 'planner-time' && state.parents.unlocked) {
+    const k = el.dataset.k;
+    const t = state.planner.time;
+    if (!(k in t)) return;
+    const v = Math.max(0, Math.min(k === 'planStars' ? 5 : 24 * 60, t[k] + Number(el.dataset.delta) * Number(el.dataset.step || 1)));
+    return save({ plannerSettings: { time: { ...t, [k]: v } } });
+  }
+  if ((action === 'planner-level' || action === 'planner-mins' || action === 'planner-esc') && state.parents.unlocked) {
+    const key = el.dataset.key;
+    if (!key) return;
+    const kind = key.startsWith('habit:') ? 'habit' : 'chore';
+    const habit = kind === 'habit' && state.allHabits.find(h => 'habit:' + h.id === key);
+    const task = kind === 'chore' && state.tasks.find(t => choreKey(t) === key);
+    const title = habit ? habit.name : task ? task.title : '';
+    const cur = itemSettings(state.planner, key, kind, title);
+    if (action === 'planner-level') return savePlannerItem(key, kind, title, { level: Number(el.dataset.level) });
+    if (action === 'planner-mins') return savePlannerItem(key, kind, title, { mins: Math.max(5, Math.min(180, cur.mins + 5 * Number(el.dataset.delta))) });
+    const i = ESCALATE_STEPS.indexOf(cur.esc);
+    return savePlannerItem(key, kind, title, { esc: ESCALATE_STEPS[(i + 1) % ESCALATE_STEPS.length] });
+  }
+
   if (action === 'toggle-rehab') {
     const day = dayKey();
     if (day !== state.day) return refreshData();
@@ -434,6 +579,32 @@ async function handleAction(el) {
 
   const person = personById(state.focus.id);
   if (!person) return;
+  if (action === 'pick-habit') {
+    const habit = state.focus.habits.find(h => h.id === id);
+    if (!habit || habit.days[dayKey()]) return;
+    const m = kidModel(kidArgs(person));
+    const on = !m.picked.includes(id);
+    const picked = on ? [...m.picked, id] : m.picked.filter(x => x !== id);
+    // Adding a habit back brings it back from tomorrow too.
+    const moved = m.moved.filter(k => k !== 'habit:' + id);
+    state.kidUi.warnOpen = false;
+    return save({ plan: { personId: person.id, day: dayKey(), picked, moved } });
+  }
+  if (action === 'start-list') return startList(person, false);
+  if (action === 'start-anyway') return startList(person, true);
+  if (action === 'close-warn') {
+    state.kidUi.warnOpen = false;
+    render();
+    return;
+  }
+  if (action === 'change-plan') {
+    const m = kidModel(kidArgs(person));
+    return save({ plan: { personId: person.id, day: dayKey(), picked: m.picked, moved: m.moved, planning: true } });
+  }
+  if (action === 'locked-item') {
+    showToast('Do the High and Medium ones first');
+    return render();
+  }
   if (action === 'toggle-task') {
     const task = state.focus.tasks.find(t => t.id === id);
     if (!task) return;
@@ -462,18 +633,6 @@ async function handleAction(el) {
     if (change.pending) showToast(`${habit.name}: waiting for a grown-up to OK it`);
     else if (change.bonus) showToast(`${habit.name} goal met this week! +${change.delta} stars`);
     else if (done) showToast(`${habit.name} done! +${change.delta} stars`);
-    return save(change);
-  }
-  if (action === 'save-habit-day') {
-    const habit = state.focus.habits.find(h => h.id === id);
-    const day = el.dataset.day;
-    if (!habit || !day) return;
-    const [y, m, d] = day.split('-').map(Number);
-    const date = new Date(y, m - 1, d, 12);
-    if (!canSave(habit, state.focus.habits, person, date)) return;
-    if (!confirm(`Save ${habit.name} on ${date.toLocaleDateString('en-US', { weekday: 'long' })} for ${SAVE_COST} stars? You can save one day a week.`)) return;
-    const change = saveDayChange(habit, state.focus.habits, person, day);
-    showToast(change.bonus ? `${habit.name} saved and goal met!` : `${habit.name} saved!`);
     return save(change);
   }
 }
@@ -519,6 +678,13 @@ function mainHtml(route) {
   const banner = state.error ? `<div class="empty form-error" role="alert" style="margin-bottom:20px">${esc(state.error)}</div>` : '';
   if (route.name === 'person') {
     if (state.loading.people) return banner + '<div class="empty">Loading…</div>';
+    const person = state.people.find(p => p.id === route.id);
+    if (person && kids().some(k => k.id === person.id)) {
+      return banner + renderKid({
+        ...kidArgs(person), log: state.focus.log, openNotes: state.openEvent, ui: state.kidUi,
+        loading: state.focus.loading, planLoading: state.focus.loading.plan
+      });
+    }
     return banner + renderPerson({
       now, ...dayBounds(),
       person: state.people.find(p => p.id === route.id),
@@ -581,7 +747,11 @@ function render() {
       s.overlay.innerHTML = '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="Parent controls"></div></div>';
     }
     setHtml(s.overlay.querySelector('.dialog'),
-      renderParents({ ...state.parents, people: state.people, claims: state.claims, rewards: state.rewards, allHabits: state.allHabits, pendingTasks: state.pendingTasks, hasPin: !!state.parentPin.pinHash }));
+      renderParents({ ...state.parents, people: state.people, claims: state.claims, rewards: state.rewards, allHabits: state.allHabits, pendingTasks: state.pendingTasks, hasPin: !!state.parentPin.pinHash,
+        planner: state.parents.unlocked ? plannerParentSections({
+          people: state.people, kids: kids(), plannerKid: state.parents.plannerKid, settings: state.planner,
+          tasks: state.tasks, habits: state.allHabits, events: state.events, logEntries: state.parentLog, now: new Date()
+        }) : undefined }));
   } else if (s.overlay.firstElementChild) {
     s.overlay.innerHTML = '';
   }
@@ -714,6 +884,7 @@ root.addEventListener('pointercancel', endSwipe);
 
 window.addEventListener('hashchange', () => {
   state.toast = '';
+  state.kidUi.warnOpen = false;
   refreshData();
   render();
   if (shell) shell.main.scrollTop = 0;
@@ -768,6 +939,6 @@ setInterval(() => {
   render();
 }, 60 * 1000);
 
-setInterval(tickClock, 1000);
+setInterval(() => { tickClock(); tickCountdown(root); }, 1000);
 
 boot();

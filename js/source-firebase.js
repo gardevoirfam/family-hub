@@ -27,6 +27,9 @@ const toTask = d => {
     // Everyone the task belongs to. Shared tasks list several people in personIds.
     personIds: Array.isArray(x.personIds) && x.personIds.length ? x.personIds : (x.personId ? [x.personId] : []),
     title: x.title || '',
+    // Which chore (or calendar "be ready" rule) a task was made from.
+    choreId: typeof x.choreId === 'string' ? x.choreId : '',
+    readyId: typeof x.readyId === 'string' ? x.readyId : '',
     // Optional instructions, shown when the task is tapped on the person page.
     notes: typeof x.notes === 'string' ? x.notes : '',
     start: toDate(x.start),
@@ -95,6 +98,8 @@ function habitFrom(d) {
     perWeek: Number.isInteger(x.perWeek) ? x.perWeek : undefined,
     bonus: Number.isInteger(x.bonus) ? x.bonus : undefined,
     weekdays: Array.isArray(x.weekdays) ? x.weekdays : undefined,
+    // Its usual days (e.g. Mon to Fri); ticks on other days are make-up days.
+    usual: Array.isArray(x.usual) ? x.usual : undefined,
     needsApproval: x.needsApproval === true,
     days: (x.days && typeof x.days === 'object') ? x.days : {}
   };
@@ -152,6 +157,7 @@ export const source = {
           place: x.place || '',
           notes: typeof x.notes === 'string' ? x.notes : '',
           start: toDate(x.start),
+          end: toDate(x.end),
           allDay: !!x.allDay,
           who: Array.isArray(x.who) ? x.who : []
         };
@@ -290,6 +296,27 @@ export const source = {
     }, onError);
   },
 
+  // The kids' planner settings (planner/settings): time rules and each
+  // chore's or habit's priority, minutes and move-up days.
+  watchPlanner(cb, onError) {
+    return fs.onSnapshot(fs.doc(db, 'planner', 'settings'), snap => cb(snap.exists() ? snap.data() : null), onError);
+  },
+
+  // One kid's plan for one day (plans/{personId}_{YYYY-MM-DD}), or null.
+  watchPlan(personId, day, cb, onError) {
+    return fs.onSnapshot(fs.doc(db, 'plans', `${personId}_${day}`), snap => {
+      if (!snap.exists()) return cb(null);
+      const x = snap.data({ serverTimestamps: 'estimate' });
+      cb({
+        picked: Array.isArray(x.picked) ? x.picked : undefined,
+        moved: Array.isArray(x.moved) ? x.moved : [],
+        planning: x.planning === true,
+        startedAt: toDate(x.startedAt),
+        planStars: Number.isInteger(x.planStars) ? x.planStars : 0
+      });
+    }, onError);
+  },
+
   // The weekly summary for the bottom of the home page, written by the Claude
   // digest routine.
   watchDigest(cb, onError) {
@@ -312,7 +339,7 @@ export const source = {
       snap => {
         entries = snap.docs.map(d => {
           const x = d.data({ serverTimestamps: 'estimate' });
-          return { personId: x.personId || '', delta: Number(x.delta) || 0, reason: x.reason || '', at: toDate(x.at) };
+          return { id: d.id, personId: x.personId || '', delta: Number(x.delta) || 0, reason: x.reason || '', at: toDate(x.at) };
         });
         if (first === null && entries.length) first = entries.reduce((a, e) => (e.at && e.at < a ? e.at : a), entries[0].at);
         send();
@@ -322,8 +349,18 @@ export const source = {
   // Applies one check-off as a single batch: the task or habit, the person's
   // points and streak, and the matching pointsLog entries. A batch (rather than
   // a transaction) still works offline and syncs when Wi-Fi returns.
-  async commit({ task, tasks, habit, person, people, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove, rehab }) {
+  async commit({ task, tasks, habit, person, people, logs, claimCreate, claimUpdate, rewardKeep, rewardRemove, rehab, plan, plannerSettings }) {
     const batch = fs.writeBatch(db);
+    // A kid's plan for the day: picked habits, items moved to tomorrow, and
+    // when the list was first started (plus any planning stars).
+    if (plan) {
+      const fields = { personId: plan.personId, day: plan.day };
+      for (const k of ['picked', 'moved', 'planning', 'planStars']) if (k in plan) fields[k] = plan[k];
+      if (plan.start) fields.startedAt = fs.serverTimestamp();
+      batch.set(fs.doc(db, 'plans', `${plan.personId}_${plan.day}`), fields, { merge: true });
+    }
+    // Parent settings for the planner; nested maps merge, so one item at a time.
+    if (plannerSettings) batch.set(fs.doc(db, 'planner', 'settings'), plannerSettings, { merge: true });
     // Ticking or unticking one of Mochi's rehab exercises for the day.
     if (rehab) {
       batch.set(fs.doc(db, 'rehab', rehab.day),
