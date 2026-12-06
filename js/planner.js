@@ -8,10 +8,10 @@ import { habitGoal, habitOnDay, weekCount, weekStart, habitPoints, taskValue, da
 
 export const DEFAULT_TIME = {
   from: 930,     // school days: kids can start at 3:30 PM
-  target: 1080,  // aim to be done by 6:00 PM
-  to: 1200,      // latest 8:00 PM; 6 to 8 is extra time
+  target: 1080,  // everything done by 6:00 PM, every day
+  to: 1200,      // no longer used (was the latest time)
   buffer: 15,    // getting ready before an activity
-  weekend: 150,  // weekends: 2 h 30 min, any time
+  weekend: 150,  // weekends: a 2 h 30 min time bank
   planBy: 540,   // plan before 9:00 AM for the planning stars
   planStars: 1
 };
@@ -108,54 +108,52 @@ export function kidEvents(events, personId, today) {
     .sort((a, b) => a.start - b.start);
 }
 
-// The kid's day as segments: "list" (task time), "extra" (after the target,
-// up to the latest time), "event" and "prep" (getting ready). School days run
-// from `from` to `to`; task time is the free time before `target`. Weekends
-// have a fixed amount of task time, laid out from `startAt` (when the list was
-// started, or now) skipping activities.
+// The kid's day. Every day is a time bank: task time to use any time, with
+// everything done by `target` (6:00 PM). School days: the bank is the free
+// time from `from` (3:30 PM) to `target`, minus the kid's activities and
+// `buffer` (getting ready) before each. Weekends: a fixed `weekend` minutes.
+// `segments` cover `startAt` (now, or when the day's task time starts) to
+// `target`: "free", "event" and "prep". `free` is the free time left in them.
 export function dayTime({ today, events, personId, time, startAt = null }) {
   const t = time;
   const dow = today.getDay();
   const weekend = dow === 0 || dow === 6;
   const evs = kidEvents(events, personId, today);
   const busy = evs.map(e => ({ ...e, prep: Math.max(0, e.start - t.buffer) }));
-  const from = weekend ? Math.max(WEEKEND_FROM, Math.floor(startAt ?? WEEKEND_FROM)) : t.from;
-  const to = Math.max(from, t.to);
-  const cuts = new Set([from, to]);
-  if (!weekend && t.target > from && t.target < to) cuts.add(t.target);
-  busy.forEach(e => [e.prep, e.start, e.end].forEach(x => { if (x > from && x < to) cuts.add(x); }));
-  const pts = [...cuts].sort((a, b) => a - b);
-  const segs = [];
-  const push = (kind, label, start, end) => {
-    if (end <= start) return;
-    const last = segs[segs.length - 1];
-    if (last && last.kind === kind && last.label === label && last.end === start) last.end = end;
-    else segs.push({ kind, label, start, end });
+  const dayFrom = weekend ? WEEKEND_FROM : t.from;
+  const build = (from, to) => {
+    const cuts = new Set([from, to]);
+    busy.forEach(e => [e.prep, e.start, e.end].forEach(x => { if (x > from && x < to) cuts.add(x); }));
+    const pts = [...cuts].sort((a, b) => a - b);
+    const segs = [];
+    const push = (kind, label, start, end) => {
+      if (end <= start) return;
+      const last = segs[segs.length - 1];
+      if (last && last.kind === kind && last.label === label && last.end === start) last.end = end;
+      else segs.push({ kind, label, start, end });
+    };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], mid = (a + b) / 2;
+      const ev = busy.find(e => mid >= e.start && mid < e.end);
+      const prep = !ev && busy.find(e => mid >= e.prep && mid < e.start);
+      if (ev) push('event', ev.title, a, b);
+      else if (prep) push('prep', 'Get ready', a, b);
+      else push('free', 'Free time', a, b);
+    }
+    return segs;
   };
-  let budget = t.weekend;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1], mid = (a + b) / 2;
-    const ev = busy.find(e => mid >= e.start && mid < e.end);
-    const prep = !ev && busy.find(e => mid >= e.prep && mid < e.start);
-    if (ev) push('event', ev.title, a, b);
-    else if (prep) push('prep', 'Get ready', a, b);
-    else if (weekend) {
-      const take = Math.min(b - a, budget);
-      push('list', 'Task time', a, a + take);
-      push('extra', 'Extra time', a + take, b);
-      budget -= take;
-    } else push(mid < t.target ? 'list' : 'extra', mid < t.target ? 'Task time' : 'Extra time', a, b);
-  }
-  const sum = kind => segs.filter(s => s.kind === kind).reduce((n, s) => n + s.end - s.start, 0);
-  const limit = sum('list');
-  const label = weekend
-    ? `${fmtMins(limit)} today`
-    : `${fmtMins(limit)} before ${clockAP(t.target)}` + (evs.length ? ` (${evs.map(e => `${e.title} ${clockAP(e.start)}`).join(', ')})` : '');
-  return { weekend, events: evs, segments: segs, limit, extra: sum('extra'), from, to, label };
+  const freeIn = segs => segs.filter(s => s.kind === 'free').reduce((n, s) => n + s.end - s.start, 0);
+  const to = Math.max(dayFrom, t.target);
+  const from = Math.min(to, Math.max(dayFrom, Math.floor(startAt ?? dayFrom)));
+  const segs = build(from, to);
+  const limit = weekend ? t.weekend : freeIn(build(dayFrom, to));
+  const label = `${fmtMins(limit)}, done by ${clockAP(t.target)}`
+    + (!weekend && evs.length ? ` (${evs.map(e => `${e.title} ${clockAP(e.start)}`).join(', ')})` : '');
+  return { weekend, events: evs, segments: segs, limit, free: freeIn(segs), from, to, label };
 }
 
 // Minutes of `kind` time left after `nowMin`.
-export function timeLeft(dt, nowMin, kind = 'list') {
+export function timeLeft(dt, nowMin, kind = 'free') {
   return dt.segments.filter(s => s.kind === kind)
     .reduce((n, s) => n + Math.max(0, s.end - Math.max(s.start, nowMin)), 0);
 }
@@ -321,44 +319,18 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
   return { items: items.filter(i => !movedItems.includes(i)), moved: movedItems, options };
 }
 
-// Lays the open items into the kid's free time, in list order, from
-// `startMin`. Chores next to each other share one block. Anything that can't
-// fit by the latest time is `overflow` (moves to tomorrow when the list is
-// started), except High chores, which always stay. `fit` is "ok", "extra"
-// (goes past the target) or "over".
-export function layoutDay(items, dt, startMin) {
-  const wins = dt.segments.filter(s => s.kind === 'list' || s.kind === 'extra');
-  const groups = [];
+// Which open items fit today, in list order: items fit while their minutes
+// stay within `cap` (the time bank left, or the free time left before the
+// done-by time if that's less). The rest is `overflow` (moves to tomorrow when
+// the list is started), except High chores, which always stay.
+export function layoutDay(items, cap) {
+  const overflow = [];
+  let used = 0;
   for (const i of items.filter(x => !x.done)) {
-    const last = groups[groups.length - 1];
-    if (i.kind === 'chore' && last && last.chore) { last.items.push(i); last.mins += i.mins; }
-    else groups.push({ chore: i.kind === 'chore', items: [i], mins: i.mins });
+    if (i.level > 0 && used + i.mins > cap) { overflow.push(i); continue; }
+    used += i.mins;
   }
-  const blocks = [], overflow = [];
-  let wi = 0;
-  let cur = Math.max(startMin, wins.length ? wins[0].start : startMin);
-  let endAt = null, fit = 'ok';
-  const capacity = () => wins.reduce((n, w, k) => (k < wi ? n : n + Math.max(0, w.end - Math.max(cur, w.start))), 0);
-  for (const g of groups) {
-    if (capacity() < g.mins && g.items.every(i => i.level > 0)) { overflow.push(...g.items); continue; }
-    let left = g.mins, first = true;
-    while (left > 0 && wi < wins.length) {
-      const w = wins[wi];
-      if (cur < w.start) cur = w.start;
-      if (cur >= w.end) { wi++; continue; }
-      const take = Math.min(left, w.end - cur);
-      blocks.push({ start: cur, end: cur + take, chore: g.chore, items: g.items, more: !first });
-      if (w.kind === 'extra') fit = 'extra';
-      cur += take; left -= take; first = false; endAt = cur;
-    }
-    if (left > 0) {
-      // Out of time: a High chore stays on the list anyway, past the latest time.
-      if (g.items.some(i => i.level === 0)) { endAt = (endAt ?? cur) + left; fit = 'over'; }
-      else overflow.push(...g.items);
-    }
-  }
-  if (overflow.length) fit = 'over';
-  return { blocks, overflow, endAt, fit, mins: groups.reduce((n, g) => n + g.mins, 0) };
+  return { overflow, fit: overflow.length ? 'over' : used > cap ? 'extra' : 'ok', mins: used };
 }
 
 // The plan's warnings before the list starts: habits that would miss their
@@ -384,12 +356,10 @@ export function planWarnings({ habits, picked, today, layout, dt, time, options 
     }
   }
   if (layout.overflow.length) {
-    out.push({ tone: 'blue', text: `Not everything fits before ${clockAP(time.to)}. ${layout.overflow.map(i => i.title).join(', ')} will move to tomorrow.` });
+    out.push({ tone: 'blue', text: `Not everything fits before ${clockAP(time.target)}. ${layout.overflow.map(i => i.title).join(', ')} will move to tomorrow.` });
   }
-  if (layout.fit === 'extra' && !dt.weekend && layout.endAt) {
-    out.push({ tone: 'amber', text: `Your plan goes past ${clockAP(time.target)} into extra time. You’d finish around ${clockAP(layout.endAt)}.` });
-  } else if (layout.fit === 'extra' && dt.weekend) {
-    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, longer than your ${fmtMins(dt.limit)}.` });
+  if (layout.fit === 'extra') {
+    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than the time you have left before ${clockAP(time.target)}.` });
   }
   return out;
 }
