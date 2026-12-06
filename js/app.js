@@ -283,8 +283,8 @@ function savePlannerItem(key, kind, title, patch) {
   return save({ plannerSettings: { items: { [key]: { ...current, ...patch } } } });
 }
 
-// Starts (or goes back to) the kid's list. Items that won't fit move to
-// tomorrow; planning before the plan-by time earns the planning stars once.
+// Starts (or goes back to) the kid's list (layout.overflow is empty now, so
+// nothing moves to tomorrow); planning before the plan-by time earns the planning stars once.
 function startList(person, force) {
   const args = kidArgs(person);
   const m = kidModel(args);
