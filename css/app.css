@@ -558,3 +558,10 @@ span.k-pick { display: flex; align-items: center; justify-content: center; borde
 @media (max-width: 600px) { .pp-week { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .k-step2 .btn-outline { color: var(--ink); }
 .k-wd.today { font-size: 12px; }
+
+/* Parents page (was a popup): same content, as its own page. */
+.parents-page { max-width: 900px; }
+.parents-page h2 { font-family: var(--display); font-weight: 600; font-size: 32px; }
+.parents-page h3 { font-size: 19px; font-weight: 800; }
+@media (max-width: 600px) { .parents-page { padding: 20px; } }
+.parents-page .adjust-pts { width: auto; min-width: 80px; white-space: nowrap; }

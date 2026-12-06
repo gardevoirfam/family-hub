@@ -69,6 +69,7 @@ function parseRoute() {
   if (parts[0] === 'person' && parts[1]) return { name: 'person', id: parts[1] };
   if (parts[0] === 'rewards') return { name: 'rewards' };
   if (parts[0] === 'rehab') return { name: 'rehab' };
+  if (parts[0] === 'parents') return { name: 'parents' };
   return { name: 'home' };
 }
 
@@ -238,8 +239,12 @@ async function save(change, okToast) {
   }
 }
 
+const LOCKED = () => ({ open: false, unlocked: false, pin: '', pinError: false, log: [], edits: {}, habitPerson: null, habitWeek: 0 });
+
+// Locks Parent controls (the Parents page goes back to its PIN pad) and
+// closes the PIN popup used to delete a task.
 function closeParents() {
-  state.parents = { open: false, unlocked: false, pin: '', pinError: false, log: [], edits: {}, habitPerson: null, habitWeek: 0 };
+  state.parents = LOCKED();
   stopParentLog();
   render();
 }
@@ -343,12 +348,14 @@ async function handleAction(el) {
     if (confirm('Sign out of Family Hub? A grown-up will need the password to sign back in.')) await source.signOut();
     return;
   }
-  if (action === 'open-parents') {
-    state.parents = { open: true, unlocked: false, pin: '', pinError: false, log: [], edits: {}, habitPerson: null, habitWeek: 0 };
-    render();
+  // On the Parents page, Lock (or Cancel on the PIN pad) locks it and goes home;
+  // in the delete-task PIN popup it just closes the popup.
+  if (action === 'close-parents') {
+    const onPage = !state.parents.open && parseRoute().name === 'parents';
+    closeParents();
+    if (onPage) location.hash = '#/home';
     return;
   }
-  if (action === 'close-parents') return closeParents();
   // Deleting a task a row was swiped open for takes the parent PIN.
   if (action === 'delete-task') {
     closeSwipe();
@@ -669,7 +676,7 @@ function navHtml(route) {
     ${link('rehab', '#/rehab', paw(26), 'Mochi Rehab')}
     ${link('rewards', '#/rewards', icons.gift, 'Rewards')}
     <div class="nav-spacer"></div>
-    <button type="button" class="nav-btn small" data-action="open-parents">${icons.lock}Parents</button>
+    <a class="nav-btn small ${route.name === 'parents' ? 'active' : ''}" href="#/parents" ${route.name === 'parents' ? 'aria-current="page"' : ''}>${icons.lock}Parents</a>
     <button type="button" class="nav-btn small" data-action="sign-out">${icons.signOut}Sign out</button>`;
 }
 
@@ -692,6 +699,9 @@ function mainHtml(route) {
       tasks: state.focus.tasks, habits: state.focus.habits, log: state.focus.log, loading: state.focus.loading,
       openNotes: state.openEvent
     });
+  }
+  if (route.name === 'parents') {
+    return banner + `<div class="card parents-page">${renderParents(parentsArgs())}</div>`;
   }
   if (route.name === 'rehab') {
     return banner + renderRehab({ ...state.rehab, now });
@@ -746,15 +756,19 @@ function render() {
     if (!s.overlay.firstElementChild) {
       s.overlay.innerHTML = '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="Parent controls"></div></div>';
     }
-    setHtml(s.overlay.querySelector('.dialog'),
-      renderParents({ ...state.parents, people: state.people, claims: state.claims, rewards: state.rewards, allHabits: state.allHabits, pendingTasks: state.pendingTasks, hasPin: !!state.parentPin.pinHash,
-        planner: state.parents.unlocked ? plannerParentSections({
-          people: state.people, kids: kids(), plannerKid: state.parents.plannerKid, settings: state.planner,
-          tasks: state.tasks, habits: state.allHabits, events: state.events, logEntries: state.parentLog, now: new Date()
-        }) : undefined }));
+    setHtml(s.overlay.querySelector('.dialog'), renderParents(parentsArgs()));
   } else if (s.overlay.firstElementChild) {
     s.overlay.innerHTML = '';
   }
+}
+
+// What the Parents page (or the delete-task PIN popup) shows.
+function parentsArgs() {
+  return { ...state.parents, people: state.people, claims: state.claims, rewards: state.rewards, allHabits: state.allHabits, pendingTasks: state.pendingTasks, hasPin: !!state.parentPin.pinHash,
+    planner: state.parents.unlocked ? plannerParentSections({
+      people: state.people, kids: kids(), plannerKid: state.parents.plannerKid, settings: state.planner,
+      tasks: state.tasks, habits: state.allHabits, events: state.events, logEntries: state.parentLog, now: new Date()
+    }) : undefined };
 }
 
 // Replaces an element's content only when it changed. The hub re-renders every
@@ -884,6 +898,8 @@ root.addEventListener('pointercancel', endSwipe);
 
 window.addEventListener('hashchange', () => {
   state.toast = '';
+  // Leaving (or coming back to) the Parents page locks it again.
+  if (state.parents.unlocked || state.parents.pin) closeParents();
   state.kidUi.warnOpen = false;
   refreshData();
   render();
@@ -909,14 +925,14 @@ let hiddenAt = null;
   window.addEventListener(type, () => { lastTouch = Date.now(); }, { capture: true, passive: true }));
 
 function canReload() {
-  return state.user && navigator.onLine && !demo && !state.parents.open;
+  return state.user && navigator.onLine && !demo && !state.parents.open && !state.parents.unlocked;
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     hiddenAt = Date.now();
     // Screen off locks the parent controls again.
-    if (state.parents.open) closeParents();
+    if (state.parents.open || state.parents.unlocked) closeParents();
     return;
   }
   const away = hiddenAt ? Date.now() - hiddenAt : 0;
