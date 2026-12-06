@@ -23,13 +23,13 @@ export function kidModel({ person: p, people, tasks, habits, events, settings, p
   const nowMin = minuteOf(now);
   const sections = sortTasks(tasks.map(t => taskView(t, now)), dayStart, dayEnd);
   const chores = [...sections.late, ...sections.stale, ...sections.today];
-  // Habits moved off yesterday's list start out picked today.
-  const carried = (yesterdayPlan && yesterdayPlan.moved || []).filter(k => k.startsWith('habit:')).map(k => k.slice(6));
-  const picked = plan && Array.isArray(plan.picked) ? plan.picked : carried.filter(id => habits.some(h => h.id === id));
+  // Habits and chores moved off yesterday's list start out picked today.
+  const carried = (yesterdayPlan && yesterdayPlan.moved || []).map(k => (k.startsWith('habit:') ? k.slice(6) : k));
+  const picked = plan && Array.isArray(plan.picked) ? plan.picked : carried;
   const moved = plan && Array.isArray(plan.moved) ? plan.moved : [];
   const started = !!(plan && plan.startedAt);
   const phase = started && !plan.planning ? 'work' : 'plan';
-  const { items, moved: movedItems } = buildList({ person: p, people, chores, habits, picked, moved, settings, today, now, dayStart, dayEnd });
+  const { items, moved: movedItems, options } = buildList({ person: p, people, chores, habits, picked, moved, settings, today, now, dayStart, dayEnd });
   const weekendStart = started ? minuteOf(plan.startedAt) : nowMin;
   const dt = dayTime({ today, events, personId: p.id, time, startAt: weekendStart });
   // Planning lays the list out from now (or from when task time starts).
@@ -38,7 +38,7 @@ export function kidModel({ person: p, people, tasks, habits, events, settings, p
   const layout = layoutDay(items, planDt, startMin);
   const counted = items.filter(i => i.level <= 2);
   const doneCount = counted.filter(i => i.done).length;
-  return { time, nowMin, sections, items, movedItems, picked, moved, phase, started, dt, planDt, startMin, layout, counted, doneCount };
+  return { time, nowMin, sections, items, options, movedItems, picked, moved, phase, started, dt, planDt, startMin, layout, counted, doneCount };
 }
 
 function header(p, m, dt, dateLabel) {
@@ -152,6 +152,29 @@ function habitPlanner(p, habits, m, today) {
     </div>`;
 }
 
+// Chores for today: High ones are always on the list; the rest the kid picks.
+function chorePicker(p, m) {
+  const must = m.items.filter(i => i.kind === 'chore' && i.mustDo && !i.done);
+  const picked = m.items.filter(i => i.kind === 'chore' && !i.mustDo && !i.done);
+  const done = m.items.filter(i => i.kind === 'chore' && i.done);
+  const lv = i => `<span class="k-lv" style="background:${LV[i.level][0]};color:${LV[i.level][1]}">${LEVELS[i.level].name}</span>`;
+  const row = (i, btn) => `
+    <div class="k-crow ${i.mustDo ? 'high' : ''}">
+      <div class="k-crow-body"><b>${esc(i.title)}</b><span class="${i.urgent ? 'late' : ''}">${esc(i.why)}</span></div>
+      ${lv(i)}<span class="k-mins">${i.mins} min</span>${btn}
+    </div>`;
+  const pickBtn = (i, on) => `<button type="button" class="k-pick" data-action="pick-chore" data-key="${esc(i.key)}" aria-pressed="${on}"
+      aria-label="${esc(`${i.title}: ${on ? 'added for today, tap to remove' : 'tap to add for today'}`)}"
+      style="border-color:${p.color};color:${p.color};${on ? `background:${light(p)}` : ''}">${on ? 'Added ✓' : 'Add for today'}</button>`;
+  const sorted = [...picked.map(i => [i, true]), ...m.options.map(i => [i, false])].sort((a, b) =>
+    a[0].rank[0] - b[0].rank[0] || a[0].rank[1] - b[0].rank[1] || a[0].rank[2] - b[0].rank[2]);
+  return `
+    ${must.length ? `<div class="k-h3">MUST DO TODAY</div>${must.map(i => row(i, '<span class="k-pick done">On my list</span>')).join('')}` : ''}
+    ${sorted.length ? `<div class="k-h3">PICK YOUR CHORES</div>${sorted.map(([i, on]) => row(i, pickBtn(i, on))).join('')}` : ''}
+    ${done.length ? `<div class="k-chips">${done.map(i => `<span class="k-chip done">${check(14)}${esc(i.title)}</span>`).join('')}</div>` : ''}
+    ${!must.length && !sorted.length && !done.length ? '<p class="note">No chores today.</p>' : ''}`;
+}
+
 function planPhase(p, m, habits, today, plan, ui) {
   const { time, layout, planDt: dt } = m;
   const planned = !!(plan && plan.startedAt);
@@ -161,12 +184,8 @@ function planPhase(p, m, habits, today, plan, ui) {
       : m.nowMin < time.planBy ? `<span class="k-star">Plan before ${esc(clockAP(time.planBy))}: +${time.planStars} ${time.planStars === 1 ? 'star' : 'stars'}</span>`
       : `<span class="k-star late">Plan before ${esc(clockAP(time.planBy))} for a planning star</span>`;
   }
-  const openChores = m.items.filter(i => i.kind === 'chore' && !i.done);
-  const doneChores = m.items.filter(i => i.kind === 'chore' && i.done);
-  const choreChips = openChores.map(i => `<span class="k-chip ${i.level === 0 ? 'high' : ''}">${esc(i.title)} · ${i.mins} min${i.level === 0 ? ' · High' : ''}</span>`).join('')
-    + doneChores.map(i => `<span class="k-chip done">${check(14)}${esc(i.title)}</span>`).join('');
   const room = timeLeft(dt, m.startMin, 'list');
-  const warnings = planWarnings({ habits, picked: m.picked, today, layout, dt, time });
+  const warnings = planWarnings({ habits, picked: m.picked, today, layout, dt, time, options: m.options });
   const allMet = habits.length && habits.every(h => { const w = habitWeek(h, today); return !w.goal || w.count >= w.goal; });
   const finish = layout.fit === 'over' ? `Some of it won’t fit before ${clockAP(time.to)}. See “Won’t fit today”.`
     : !layout.mins ? 'Nothing on your list yet.'
@@ -174,52 +193,52 @@ function planPhase(p, m, habits, today, plan, ui) {
     : `You’d finish around ${clockAP(layout.endAt)}` + (layout.fit === 'extra' ? ` (after ${clockAP(time.target)})` : '');
   const finishCls = layout.fit === 'over' ? 'over' : layout.fit === 'extra' ? 'extra' : 'ok';
   const pct = Math.min(100, Math.round(layout.mins / Math.max(room, 1) * 100));
-  const tone = { red: 'red', amber: 'amber', blue: 'blue' };
   return `
     <section class="card k-step" aria-labelledby="plan-h">
       <div style="flex:1;min-width:260px">
         <h2 id="plan-h">${planned ? 'Change my plan' : 'Step 1: Plan my day'}</h2>
-        <p class="note k-lede">Time for tasks today: ${esc(dt.weekend ? fmtMins(time.weekend) : dt.label)}. Pick your habits, then start your list.</p>
+        <p class="note k-lede">Time for tasks today: ${esc(dt.weekend ? fmtMins(time.weekend) : dt.label)}. Look at your day, pick your habits and chores, then start your list.</p>
       </div>
       ${star}
     </section>
-    <div class="k-plan-grid">
-      <section class="card stack" aria-labelledby="myday-h" style="gap:14px">
-        <div class="k-sec-head"><h2 id="myday-h">My day</h2>
-          <span class="note">${dt.events.length ? esc(dt.events.map(e => `${e.title} ${clockAP(e.start)} to ${clockAP(e.end)}`).join(', ')) : 'Nothing on the calendar for you'}</span></div>
-        ${calendar(p, m, today)}
-        ${layout.overflow.length ? `
-          <div class="k-tomorrow"><b>Won’t fit today</b>
-            <span>${esc(layout.overflow.map(i => `${i.title} (${i.mins} min)`).join(', '))}. When you start, ${layout.overflow.length === 1 ? 'it moves' : 'they move'} to tomorrow’s plan.</span></div>` : ''}
-      </section>
-      <div class="stack">
-        <section class="card stack" aria-labelledby="chores-h" style="gap:12px">
-          <h2 id="chores-h">Chores on today’s list</h2>
-          ${choreChips ? `<div class="k-chips">${choreChips}</div>` : '<p class="note">No chores today.</p>'}
-        </section>
-        <section class="card stack k-summary" aria-labelledby="sum-h" style="gap:12px">
-          <h2 id="sum-h">My plan: ${esc(fmtMins(layout.mins))} of ${esc(fmtMins(room))}</h2>
-          <div class="k-bar"><div style="width:${pct}%;background:${layout.mins > room ? '#DC2626' : p.color}"></div></div>
-          <div class="k-finish ${finishCls}">${esc(finish)}</div>
-          <button type="button" class="k-start" data-action="start-list" style="background:${p.color}">${planned ? 'Back to my list' : 'Start my list'}</button>
-          ${ui.warnOpen && warnings.length ? `
-            <div class="k-warn" role="alert">
-              <b>Check your plan before you start</b>
-              ${warnings.map(w => `<div class="k-warn-row ${tone[w.tone]}">${esc(w.text)}</div>`).join('')}
-              <div class="k-warn-btns">
-                <button type="button" class="btn-outline" data-action="close-warn">Change my plan</button>
-                <button type="button" class="btn-dark" data-action="start-anyway">Start anyway</button>
-              </div>
-            </div>` : ''}
-        </section>
-      </div>
-    </div>
+    <section class="card stack" aria-labelledby="myday-h" style="gap:14px">
+      <div class="k-sec-head"><h2 id="myday-h">My day</h2>
+        <span class="note">${dt.events.length ? esc(dt.events.map(e => `${e.title} ${clockAP(e.start)} to ${clockAP(e.end)}`).join(', ')) : 'Nothing on the calendar for you'}</span></div>
+      ${calendar(p, m, today)}
+      ${layout.overflow.length ? `
+        <div class="k-tomorrow"><b>Won’t fit today</b>
+          <span>${esc(layout.overflow.map(i => `${i.title} (${i.mins} min)`).join(', '))}. When you start, ${layout.overflow.length === 1 ? 'it moves' : 'they move'} to tomorrow’s plan.</span></div>` : ''}
+    </section>
     <section class="card stack" aria-labelledby="hab-h" style="gap:14px">
       <div class="k-sec-head"><h2 id="hab-h">My habits this week</h2>
         <span class="note">${7 - ((today.getDay() + 6) % 7)} days left this week, counting today</span></div>
       <p class="note k-lede">Look at your week. Which habits will you add for today?</p>
       ${allMet ? `<div class="k-allmet">All your habit goals are done this week! Anything extra still earns stars, or enjoy the free time.</div>` : ''}
       ${habitPlanner(p, habits, m, today)}
+    </section>
+    <section class="card stack" aria-labelledby="chores-h" style="gap:10px">
+      <div class="k-sec-head"><h2 id="chores-h">My chores today</h2>
+        <span class="note">Must-do chores are already on your list. Pick the others that fit your time.</span></div>
+      ${chorePicker(p, m)}
+    </section>
+    <section class="card stack k-summary" aria-labelledby="sum-h" style="gap:10px">
+      <div class="k-sum-row">
+        <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px">
+          <h2 id="sum-h">My plan: ${esc(fmtMins(layout.mins))} of ${esc(fmtMins(room))}</h2>
+          <div class="k-bar"><div style="width:${pct}%;background:${layout.mins > room ? '#DC2626' : p.color}"></div></div>
+          <div class="k-finish ${finishCls}">${esc(finish)}</div>
+        </div>
+        <button type="button" class="k-start" data-action="start-list" style="background:${p.color}">${planned ? 'Back to my list' : 'Start my list'}</button>
+      </div>
+      ${ui.warnOpen && warnings.length ? `
+        <div class="k-warn" role="alert">
+          <b>Check your plan before you start</b>
+          ${warnings.map(w => `<div class="k-warn-row ${w.tone}">${esc(w.text)}</div>`).join('')}
+          <div class="k-warn-btns">
+            <button type="button" class="btn-outline" data-action="close-warn">Change my plan</button>
+            <button type="button" class="btn-dark" data-action="start-anyway">Start anyway</button>
+          </div>
+        </div>` : ''}
     </section>`;
 }
 
@@ -394,6 +413,10 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
         <div class="k-sec-head" style="margin-top:10px"><h3 class="k-h3">THEN LOW AND OPTIONAL</h3>
           <span class="k-lock ${lk.unlocked ? 'open' : ''}">${esc(lockText)}</span></div>
         ${rest.map(it => itemRow(it, p, { openNotes, locked: !it.done && (!lk.unlocked || (lk.byTime && it.mins > allLeft)) })).join('')}` : ''}
+      ${m.options.length ? `
+        <div class="k-sec-head" style="margin-top:10px"><h3 class="k-h3">OTHER CHORES YOU COULD ADD</h3>
+          <button type="button" class="btn-outline small" data-action="change-plan">Change my plan</button></div>
+        <div class="k-chips">${m.options.map(i => `<span class="k-chip">${esc(i.title)} · ${i.mins} min</span>`).join('')}</div>` : ''}
       ${m.movedItems.length ? `
         <div class="k-sec-head" style="margin-top:10px"><h3 class="k-h3">NOT TODAY</h3>
           <span class="note">These didn’t fit today, so they’re on tomorrow’s plan.</span></div>

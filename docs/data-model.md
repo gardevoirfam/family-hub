@@ -222,8 +222,8 @@ One kid's plan for one day, written by the iPad.
 | Field       | Type      | Notes |
 |-------------|-----------|-------|
 | `personId`, `day` | string | Match the document id. |
-| `picked`    | string[]  | Habit ids the kid added for today. |
-| `moved`     | string[]  | Planner item keys (see `items` above) that didn't fit and moved to tomorrow. Habits moved here start out picked the next day. |
+| `picked`    | string[]  | Habit ids and chore keys (`chore:...`, see `items`) the kid added for today. High chores (and chores moved up to High) are always on the list; other chores are only on it when picked. |
+| `moved`     | string[]  | Planner item keys (see `items` above) that didn't fit and moved to tomorrow. Habits and chores moved here start out picked the next day. |
 | `planning`  | bool      | True while the kid went back to change a started plan. |
 | `startedAt` | timestamp | When the list was first started. |
 | `planStars` | int       | Stars given for planning before `planBy` (once a day, also in pointsLog as "Planned the day"). |
