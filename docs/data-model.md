@@ -213,7 +213,7 @@ The kids' planner (the kid page: plan the day, then work the list). Written by t
 | `items` | map    | Per chore or habit: `{ level, mins, esc }`. Keys: `chore:<choreId or title>|<sorted personIds>` (one key for a shared chore) or `habit:<habit id>`. `level` 0 High, 1 Medium (default), 2 Low, 3 Optional. `mins` default 10 for chores, 20 for habits (or the minutes in the name, e.g. "Practice piano 30 minutes"). `esc`: days not done (late, or ready again) before a chore moves up to High; 0 never. Habits picked by the kid always count as Medium. |
 | `kids`  | string[] | Optional. Who gets the planner page. Default: everyone with habits. |
 
-A kid's task time each day: school days, the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each; weekends, `weekend` minutes laid out from when the list starts, skipping events.
+A kid's task time each day: school days, the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each, counted down by the clock; weekends, a time bank of `weekend` minutes to use any time before `to`, which goes down by the minutes of each item ticked (never more than the free time left around events).
 
 ## `plans/{personId}_{YYYY-MM-DD}`
 

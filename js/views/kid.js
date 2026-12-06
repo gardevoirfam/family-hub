@@ -30,15 +30,18 @@ export function kidModel({ person: p, people, tasks, habits, events, settings, p
   const started = !!(plan && plan.startedAt);
   const phase = started && !plan.planning ? 'work' : 'plan';
   const { items, moved: movedItems, options } = buildList({ person: p, people, chores, habits, picked, moved, settings, today, now, dayStart, dayEnd });
-  const weekendStart = started ? minuteOf(plan.startedAt) : nowMin;
-  const dt = dayTime({ today, events, personId: p.id, time, startAt: weekendStart });
-  // Planning lays the list out from now (or from when task time starts).
-  const planDt = phase === 'plan' ? dayTime({ today, events, personId: p.id, time, startAt: nowMin }) : dt;
-  const startMin = planDt.weekend ? planDt.from : Math.max(time.from, nowMin);
-  const layout = layoutDay(items, planDt, startMin);
+  const dt = dayTime({ today, events, personId: p.id, time, startAt: nowMin });
+  const planDt = dt;
+  const startMin = dt.weekend ? dt.from : Math.max(time.from, nowMin);
+  // Weekends: a time bank of `weekend` minutes, used up by the minutes of
+  // what's done, and never more than the free time left before the latest time.
+  const doneMins = items.filter(i => i.done).reduce((n, i) => n + i.mins, 0);
+  const bank = Math.max(0, time.weekend - doneMins);
+  const cap = dt.weekend ? Math.min(bank, dt.free) : Infinity;
+  const layout = layoutDay(items, planDt, startMin, cap);
   const counted = items.filter(i => i.level <= 2);
   const doneCount = counted.filter(i => i.done).length;
-  return { time, nowMin, sections, items, options, movedItems, picked, moved, phase, started, dt, planDt, startMin, layout, counted, doneCount };
+  return { time, nowMin, sections, items, options, movedItems, picked, moved, phase, started, dt, planDt, startMin, layout, counted, doneCount, bank, cap };
 }
 
 function header(p, m, dt, dateLabel) {
@@ -184,7 +187,7 @@ function planPhase(p, m, habits, today, plan, ui) {
       : m.nowMin < time.planBy ? `<span class="k-star">Plan before ${esc(clockAP(time.planBy))}: +${time.planStars} ${time.planStars === 1 ? 'star' : 'stars'}</span>`
       : `<span class="k-star late">Plan before ${esc(clockAP(time.planBy))} for a planning star</span>`;
   }
-  const room = timeLeft(dt, m.startMin, 'list');
+  const room = dt.weekend ? m.cap : timeLeft(dt, m.startMin, 'list');
   const warnings = planWarnings({ habits, picked: m.picked, today, layout, dt, time, options: m.options });
   const allMet = habits.length && habits.every(h => { const w = habitWeek(h, today); return !w.goal || w.count >= w.goal; });
   const finish = layout.fit === 'over' ? `Some of it won’t fit before ${clockAP(time.to)}. See “Won’t fit today”.`
@@ -197,14 +200,18 @@ function planPhase(p, m, habits, today, plan, ui) {
     <section class="card k-step" aria-labelledby="plan-h">
       <div style="flex:1;min-width:260px">
         <h2 id="plan-h">${planned ? 'Change my plan' : 'Step 1: Plan my day'}</h2>
-        <p class="note k-lede">Time for tasks today: ${esc(dt.weekend ? fmtMins(time.weekend) : dt.label)}. Look at your day, pick your habits and chores, then start your list.</p>
+        <p class="note k-lede">Time for tasks today: ${esc(dt.weekend ? `${fmtMins(time.weekend)}, any time you like before ${clockAP(time.to)}` : dt.label)}. Look at your day, pick your habits and chores, then start your list.</p>
       </div>
       ${star}
     </section>
     <section class="card stack" aria-labelledby="myday-h" style="gap:14px">
       <div class="k-sec-head"><h2 id="myday-h">My day</h2>
         <span class="note">${dt.events.length ? esc(dt.events.map(e => `${e.title} ${clockAP(e.start)} to ${clockAP(e.end)}`).join(', ')) : 'Nothing on the calendar for you'}</span></div>
-      ${calendar(p, m, today)}
+      ${dt.weekend ? `<div class="k-anytime-wrap"><div style="flex:1;min-width:280px">${calendar(p, m, today)}</div>
+        <div class="k-anytime"><b>Any time today</b>
+          <span class="note">Fit these into your free time, before ${esc(clockAP(time.to))}.</span>
+          ${m.items.filter(i => !i.done && !layout.overflow.includes(i)).map(i => `<span class="k-chip ${i.mustDo ? 'high' : ''}">${esc(i.title)} · ${i.mins} min</span>`).join('') || '<span class="note">Nothing picked yet.</span>'}
+        </div></div>` : calendar(p, m, today)}
       ${layout.overflow.length ? `
         <div class="k-tomorrow"><b>Won’t fit today</b>
           <span>${esc(layout.overflow.map(i => `${i.title} (${i.mins} min)`).join(', '))}. When you start, ${layout.overflow.length === 1 ? 'it moves' : 'they move'} to tomorrow’s plan.</span></div>` : ''}
@@ -295,7 +302,7 @@ function hourglassSvg(c) {
 // Updates the countdown in place each second (a full render runs each minute).
 export function tickCountdown(root = document) {
   const el = root.querySelector('.k-countdown');
-  if (!el) return;
+  if (!el || el.dataset.static) return;
   const c = countdownAt(el, Date.now());
   const set = (sel, text) => { const x = el.querySelector(sel); if (x && x.textContent !== text) x.textContent = text; };
   set('.k-cd-time', c.text);
@@ -346,13 +353,23 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
       limit: String(dt.limit * 60000), work: String(work)
     }
   };
-  const c = countdownAt(cdEl, now.getTime());
+  let c = countdownAt(cdEl, now.getTime());
   const listLeft = timeLeft(dt, m.nowMin, 'list');
-  const allLeft = listLeft + timeLeft(dt, m.nowMin, 'extra');
-  const shown = c.mode === 'list' ? listLeft : c.mode === 'extra' ? allLeft : 0;
+  let allLeft = listLeft + timeLeft(dt, m.nowMin, 'extra');
+  let shown = c.mode === 'list' ? listLeft : c.mode === 'extra' ? allLeft : 0;
+  if (dt.weekend) {
+    // The weekend time bank goes down only as items are ticked.
+    const frac = time.weekend ? m.bank / time.weekend : 0;
+    const out = m.cap <= 0;
+    c = { mode: out ? 'out' : 'bank', before: false, low: !out && m.cap <= 10, frac, text: fmtMins(m.bank),
+      label: out ? 'TIME’S UP' : 'TIME BANK LEFT', sand: out ? '#9CA3AF' : m.cap <= 10 ? '#DC2626' : work > m.cap ? '#F59E0B' : '#E9A23B' };
+    shown = allLeft = m.cap;
+  }
   const seg = dt.segments.find(s => s.kind === 'list' && m.nowMin < s.end);
   const next = seg && dt.segments[dt.segments.indexOf(seg) + 1];
-  const sub = c.mode === 'out' ? 'Task time is over for today. Anything left can wait.'
+  const sub = dt.weekend ? (c.mode === 'out' ? 'Task time is over for today. Anything left can wait.'
+      : `Use it any time today. It goes down as you tick things off. Done by ${clockAP(time.to)} (${fmtMins(dt.free)} of free time left).`)
+    : c.mode === 'out' ? 'Task time is over for today. Anything left can wait.'
     : c.before ? `Task time starts at ${clockAP(seg.start)}`
     : c.mode === 'extra' ? `Extra time until ${clockAP(time.to)}`
     : dt.weekend ? 'left for your tasks today'
@@ -384,7 +401,7 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
       <span>Step 2: Work on my list · ${esc(plannedText)}</span>
       <button type="button" class="btn-outline small" data-action="change-plan">Change my plan</button>
     </div>
-    <section class="card k-countdown ${c.low ? 'low' : ''}" aria-label="Time left" data-list='${cdEl.dataset.list}' data-extra='${cdEl.dataset.extra}' data-limit="${cdEl.dataset.limit}" data-work="${work}">
+    <section class="card k-countdown ${c.low ? 'low' : ''} ${dt.weekend ? 'bank' : ''}" aria-label="Time left" ${dt.weekend ? 'data-static="1"' : ''} data-list='${cdEl.dataset.list}' data-extra='${cdEl.dataset.extra}' data-limit="${cdEl.dataset.limit}" data-work="${work}">
       ${hourglassSvg(c)}
       <div class="k-cd-main">
         <div class="k-cd-label">${c.label}</div>

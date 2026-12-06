@@ -580,3 +580,9 @@ span.k-pick { display: flex; align-items: center; justify-content: center; borde
 .k-sum-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .k-sum-row .k-start { width: 240px; }
 .k-page .card.k-summary h2 { font-size: 22px; }
+
+/* Weekends: a time bank, used any time in the day. */
+.k-anytime-wrap { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.k-anytime { width: 300px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; border-radius: 18px; background: var(--soft); }
+.k-anytime b { font-size: 18px; font-weight: 800; }
+.k-countdown.bank .k-cd-time { font-size: 64px; }

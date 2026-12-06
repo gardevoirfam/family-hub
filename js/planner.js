@@ -112,7 +112,8 @@ export function kidEvents(events, personId, today) {
 // up to the latest time), "event" and "prep" (getting ready). School days run
 // from `from` to `to`; task time is the free time before `target`. Weekends
 // have a fixed amount of task time, laid out from `startAt` (when the list was
-// started, or now) skipping activities.
+// started, or now) skipping activities. (Weekends now: a time bank of
+// `weekend` minutes, used any time in the "free" time from `startAt` to `to`.)
 export function dayTime({ today, events, personId, time, startAt = null }) {
   const t = time;
   const dow = today.getDay();
@@ -132,26 +133,21 @@ export function dayTime({ today, events, personId, time, startAt = null }) {
     if (last && last.kind === kind && last.label === label && last.end === start) last.end = end;
     else segs.push({ kind, label, start, end });
   };
-  let budget = t.weekend;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], mid = (a + b) / 2;
     const ev = busy.find(e => mid >= e.start && mid < e.end);
     const prep = !ev && busy.find(e => mid >= e.prep && mid < e.start);
     if (ev) push('event', ev.title, a, b);
     else if (prep) push('prep', 'Get ready', a, b);
-    else if (weekend) {
-      const take = Math.min(b - a, budget);
-      push('list', 'Task time', a, a + take);
-      push('extra', 'Extra time', a + take, b);
-      budget -= take;
-    } else push(mid < t.target ? 'list' : 'extra', mid < t.target ? 'Task time' : 'Extra time', a, b);
+    else if (weekend) push('free', 'Free time', a, b);
+    else push(mid < t.target ? 'list' : 'extra', mid < t.target ? 'Task time' : 'Extra time', a, b);
   }
   const sum = kind => segs.filter(s => s.kind === kind).reduce((n, s) => n + s.end - s.start, 0);
-  const limit = sum('list');
+  const limit = weekend ? t.weekend : sum('list');
   const label = weekend
-    ? `${fmtMins(limit)} today`
+    ? `${fmtMins(limit)} any time today`
     : `${fmtMins(limit)} before ${clockAP(t.target)}` + (evs.length ? ` (${evs.map(e => `${e.title} ${clockAP(e.start)}`).join(', ')})` : '');
-  return { weekend, events: evs, segments: segs, limit, extra: sum('extra'), from, to, label };
+  return { weekend, events: evs, segments: segs, limit, extra: sum('extra'), free: sum('free'), from, to, label };
 }
 
 // Minutes of `kind` time left after `nowMin`.
@@ -326,7 +322,19 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
 // fit by the latest time is `overflow` (moves to tomorrow when the list is
 // started), except High chores, which always stay. `fit` is "ok", "extra"
 // (goes past the target) or "over".
-export function layoutDay(items, dt, startMin) {
+//
+// Weekends aren't laid out on the clock: items fit while their minutes stay
+// within `cap` (the time bank left, or the free time left if that's less).
+export function layoutDay(items, dt, startMin, cap = Infinity) {
+  if (dt.weekend) {
+    const overflow = [];
+    let used = 0;
+    for (const i of items.filter(x => !x.done)) {
+      if (i.level > 0 && used + i.mins > cap) { overflow.push(i); continue; }
+      used += i.mins;
+    }
+    return { blocks: [], overflow, endAt: null, fit: overflow.length ? 'over' : used > cap ? 'extra' : 'ok', mins: used };
+  }
   const wins = dt.segments.filter(s => s.kind === 'list' || s.kind === 'extra');
   const groups = [];
   for (const i of items.filter(x => !x.done)) {
@@ -384,12 +392,12 @@ export function planWarnings({ habits, picked, today, layout, dt, time, options 
     }
   }
   if (layout.overflow.length) {
-    out.push({ tone: 'blue', text: `Not everything fits before ${clockAP(time.to)}. ${layout.overflow.map(i => i.title).join(', ')} will move to tomorrow.` });
+    out.push({ tone: 'blue', text: `Not everything fits ${dt.weekend ? 'in your time today' : `before ${clockAP(time.to)}`}. ${layout.overflow.map(i => i.title).join(', ')} will move to tomorrow.` });
   }
   if (layout.fit === 'extra' && !dt.weekend && layout.endAt) {
     out.push({ tone: 'amber', text: `Your plan goes past ${clockAP(time.target)} into extra time. You’d finish around ${clockAP(layout.endAt)}.` });
   } else if (layout.fit === 'extra' && dt.weekend) {
-    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, longer than your ${fmtMins(dt.limit)}.` });
+    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than the time you have left today.` });
   }
   return out;
 }
