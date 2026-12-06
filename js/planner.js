@@ -354,7 +354,7 @@ export function planWarnings({ habits, picked, today, layout, dt, time, options 
     }
   }
   if (layout.fit === 'over') {
-    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than your time bank. That’s OK if you want to do extra, but make sure the High ones get done.` });
+    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than your time bank. That’s OK, the times are only estimates. Do the High ones first.` });
   } else if (layout.fit === 'extra') {
     out.push({ tone: 'amber', text: dt && dt.free <= 0
       ? `It’s past ${clockAP(time.target)}. That’s OK, you can still do your list.`

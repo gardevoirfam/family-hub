@@ -295,11 +295,11 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
   const work = items.filter(i => !i.done && i.level <= 2).reduce((n, i) => n + i.mins, 0);
   // The time bank goes down only as items are ticked.
   const out = m.cap <= 0;
-  const c = { mode: out ? 'out' : 'bank', before: false, low: !out && m.cap <= 10, frac: dt.limit ? m.bank / dt.limit : 0,
-    text: fmtMins(m.bank), label: out ? 'TIME’S UP' : 'TIME BANK LEFT',
-    sand: out ? '#9CA3AF' : m.cap <= 10 ? '#DC2626' : work > m.cap ? '#F59E0B' : '#E9A23B' };
+  const c = { mode: out ? 'out' : 'bank', before: false, low: false, frac: dt.limit ? m.bank / dt.limit : 0,
+    text: fmtMins(m.bank), label: out ? 'TIME BANK USED' : 'TIME BANK LEFT',
+    sand: out ? '#9CA3AF' : work > m.cap ? '#F59E0B' : '#E9A23B' };
   const shown = m.cap, allLeft = m.cap;
-  const sub = out ? `Your time bank is used up. You can still do more for extra stars, or leave it for tomorrow.`
+  const sub = out ? `The times are only estimates, so it’s fine to keep going and finish your list.`
     : m.nowMin >= time.target ? `It’s after ${clockAP(time.target)}, but you can still finish your list. It goes down as you tick things off.`
     : `Use it any time today. It goes down as you tick things off. Try to be done by ${clockAP(time.target)}`
       + (m.bank > dt.free ? ` (${fmtMins(dt.free)} of free time left before then).` : '.');
@@ -307,7 +307,7 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
   if (!work) status = ['All done!', 'good', 'Everything is done. Optional ones are for extra stars.'];
   else if (work <= shown - 10) status = ['On track', 'good', 'You have more time than work. Nice!'];
   else if (work <= shown) status = ['Tight', 'tight', 'Just enough time. Keep going!'];
-  else status = ['Not enough time', 'bad', 'There’s more work than time. Do the High and Medium ones first.'];
+  else status = ['Over the estimate', 'tight', 'More work than the time bank. That’s OK, the times are estimates. Do the High ones first.'];
   const workPct = Math.min(100, Math.round(work / Math.max(shown, 1) * 100));
 
   const first = items.filter(i => i.level <= 1);
