@@ -184,7 +184,7 @@ export function habitGrid(habits, p, today, { parent = false, weeksBack = 0 } = 
       + (streak ? `, ${streak} ${streak === 1 ? 'week' : 'weeks'} in a row` : '');
     const flame = streak ? `<span class="habit-streak" title="${streak} ${streak === 1 ? 'week' : 'weeks'} in a row">${icons.flame}${streak}</span>` : '';
     return `<div class="habit-name"><span class="habit-title">${esc(h.name)}${flame}</span>
-      <span class="habit-meta ${approved >= goal ? 'met' : ''}" title="${esc(label)}">${goalText} · +${habitPoints(h)}${bonus ? ` · bonus ${bonus}` : ''}${count > approved ? ' · waiting for OK' : h.needsApproval ? ' · needs OK' : ''}</span></div>${cells}`;
+      <span class="habit-meta ${approved >= goal ? 'met' : ''}" title="${esc(label)}">${goalText} · +${habitPoints(h)}${bonus ? ` · bonus ${bonus}` : ''}${count > approved ? ' · waiting for OK' : ''}</span></div>${cells}`;
   }).join('');
   return `<div class="habit-grid"><div></div>${head}${rows}</div>`;
 }
@@ -201,7 +201,7 @@ export function renderPerson({ person: p, people = [], tasks, habits, log, loadi
     : `${done} of ${due.length} tasks done today`;
   const weekly = log ? weeklyPoints(log.entries, today, log.first) : null;
   const groups = [
-    { label: 'Late', note: 'Most overdue first. Still worth full stars; a grown-up checks it', cls: 'late', list: sections.late },
+    { label: 'Late', note: 'Most overdue first. Still worth full stars', cls: 'late', list: sections.late },
     { label: 'Not done in a while', note: 'Ready again for a few days', cls: 'late', list: sections.stale },
     { label: 'Today', note: '', cls: '', list: sections.today },
     { label: 'Coming up', note: '', cls: '', list: sections.later },

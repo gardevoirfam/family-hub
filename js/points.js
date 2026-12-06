@@ -192,12 +192,13 @@ export function taskPeople(task, byId, ticker = null, ticking = false) {
 
 // Builds the change for ticking or unticking a task. A shared task pays every
 // person on it the full value, so `people` is everyone the task belongs to.
-// A task with needsApproval, or one ticked after it was due, only goes to
-// "pending" when ticked; points come when a grown-up approves it (see
-// approveTaskChange). For a late task the grown-up decides the points.
+// Honor system (2026-12): ticks pay right away, with no grown-up's OK, even
+// for needsApproval or late tasks. A late tick pays full stars, saved as
+// `award`; parents take stars back by hand if they need to. Ticks still
+// "pending" from before can be approved in Parent controls (approveTaskChange).
 export function taskChange(task, people, done, now = new Date()) {
-  if (done && (task.needsApproval || isLate(task, now))) {
-    return { task: { id: task.id, pending: true }, logs: [], delta: 0, pending: true };
+  if (done && isLate(task, now)) {
+    return pointsForTask(task, people, true, now, null, task.points, false);
   }
   if (task.pendingAt && !done) {
     return { task: { id: task.id, clearPending: true }, logs: [], delta: 0 };
@@ -207,11 +208,11 @@ export function taskChange(task, people, done, now = new Date()) {
 
 // `doneAt` is the completion time to save (null means now, by the server).
 // `award` is the points a grown-up chose for a late task (null: the rules).
-function pointsForTask(task, people, done, at, doneAt, award = null) {
+function pointsForTask(task, people, done, at, doneAt, award = null, byParent = true) {
   // Unticking takes back what ticking gave.
   const late = isLate(task, at);
   const value = award ?? taskValue(task);
-  const reason = `${task.title} (${done ? (late ? (value ? 'late, stars given by a parent' : 'late') : 'on time') : 'unticked'})`;
+  const reason = `${task.title} (${done ? (late ? (value && byParent && award !== null ? 'late, stars given by a parent' : 'late') : 'on time') : 'unticked'})`;
   const changes = people.map(person => {
     const delta = done ? value : -Math.min(value, person.points);
     return { person, delta };
@@ -320,14 +321,14 @@ function habitPointsChange(habit, habits, person, done, day, today, { byParent =
   };
 }
 
-// Builds the change for ticking or unticking today's square of a habit. A
-// habit with needsApproval only marks the day "pending"; points come when a
-// grown-up approves it (see approveHabitChange).
+// Builds the change for ticking or unticking today's square of a habit. Honor
+// system: needsApproval is ignored and ticks pay right away. Unticking a day
+// still "pending" from before just clears it.
 export function habitChange(habit, habits, person, done, today = new Date()) {
   const day = dayKey(today);
   const current = habit.days[day];
-  if (habit.needsApproval && (done || current === 'pending')) {
-    return { habit: { id: habit.id, day, done, value: 'pending' }, logs: [], delta: 0, pending: done };
+  if (current === 'pending') {
+    return { habit: { id: habit.id, day, done: false, value: 'pending' }, logs: [], delta: 0, pending: false };
   }
   return { habit: { id: habit.id, day, done }, ...habitPointsChange(habit, habits, person, done, today, today) };
 }
