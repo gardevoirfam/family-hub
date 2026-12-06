@@ -222,7 +222,7 @@ function controls({ people, claims, rewards = [], allHabits = [], pendingTasks =
     <div class="stack" style="gap:22px">
       <div class="dialog-head">
         <h2>Parent controls</h2>
-        <button type="button" class="btn-dark" data-action="close-parents">Lock and close</button>
+        <button type="button" class="btn-dark" data-action="close-parents">Lock</button>
       </div>
       <section class="stack" style="gap:10px">
         <h3>Adjust stars</h3>
