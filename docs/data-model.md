@@ -209,11 +209,11 @@ The kids' planner (the kid page: plan the day, then work the list). Written by t
 
 | Field   | Type   | Notes |
 |---------|--------|-------|
-| `time`  | map    | Minutes after midnight unless noted: `from` (930, school days start 3:30 PM), `target` (1080, everything done by 6:00 PM every day), `to` (no longer used), `buffer` (15 min to get ready before an activity), `weekend` (150 min of task time on Sat and Sun), `planBy` (540, plan before 9:00 AM for stars), `planStars` (1). Missing fields use these defaults. |
+| `time`  | map    | Minutes after midnight unless noted: `from` (930, school days start 3:30 PM), `target` (1080, try to be done by 6:00 PM every day; a goal, not a cutoff), `to` (no longer used), `buffer` (15 min to get ready before an activity), `weekend` (150 min of task time on Sat and Sun), `planBy` (540, plan before 9:00 AM for stars), `planStars` (1). Missing fields use these defaults. |
 | `items` | map    | Per chore or habit: `{ level, mins, esc }`. Keys: `chore:<choreId or title>|<sorted personIds>` (one key for a shared chore) or `habit:<habit id>`. `level` 0 High, 1 Medium (default), 2 Low, 3 Optional. `mins` default 10 for chores, 20 for habits (or the minutes in the name, e.g. "Practice piano 30 minutes"). `esc`: days not done (late, or ready again) before a chore moves up to High; 0 never. Habits picked by the kid always count as Medium. |
 | `kids`  | string[] | Optional. Who gets the planner page. Default: everyone with habits. |
 
-A kid's task time each day is a time bank to use any time before `target`. School days: the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each. Weekends: `weekend` minutes. The bank goes down by the minutes of each item ticked, and is never more than the free time left before `target`.
+A kid's task time each day is a time bank to use any time; `target` is the time to try to be done by, and kids can keep working after it. School days: the free time from `from` to `target` minus their calendar events (an event counts for a kid when `who` names them or names no one) and `buffer` before each. Weekends: `weekend` minutes. The bank goes down by the minutes of each item ticked. Items past the bank move to tomorrow; a plan longer than the free time left before `target` only gets a warning.
 
 ## `plans/{personId}_{YYYY-MM-DD}`
 

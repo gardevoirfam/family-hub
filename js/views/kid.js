@@ -32,13 +32,13 @@ export function kidModel({ person: p, people, tasks, habits, events, settings, p
   const { items, moved: movedItems, options } = buildList({ person: p, people, chores, habits, picked, moved, settings, today, now, dayStart, dayEnd });
   const dt = dayTime({ today, events, personId: p.id, time, startAt: nowMin });
   const planDt = dt;
-  // Every day is a time bank (dt.limit minutes), used any time before the
-  // "done by" time. It goes down by the minutes of what's done, and is never
-  // more than the free time left before the "done by" time.
+  // Every day is a time bank (dt.limit minutes) to use any time. It goes down
+  // by the minutes of what's done. The "done by" time (6:00 PM) is a goal, not
+  // a cutoff: kids can still work after it.
   const doneMins = items.filter(i => i.done).reduce((n, i) => n + i.mins, 0);
   const bank = Math.max(0, dt.limit - doneMins);
-  const cap = Math.min(bank, dt.free);
-  const layout = layoutDay(items, cap);
+  const cap = bank;
+  const layout = layoutDay(items, cap, dt.free);
   const counted = items.filter(i => i.level <= 2);
   const doneCount = counted.filter(i => i.done).length;
   return { time, nowMin, sections, items, options, movedItems, picked, moved, phase, started, dt, planDt, layout, counted, doneCount, bank, cap };
@@ -79,7 +79,7 @@ function calendar(p, m, today) {
   for (let x = Math.ceil(R0 / 60) * 60; x <= R1; x += 60) hours.push(`<div class="k-hour" style="top:${Y(x)}px"><span>${clockAP(x).replace(':00', '')}</span></div>`);
   const evs = dt.events.map(e => box(e.start, e.end, 'event', e.title, `${clockAP(e.start)} to ${clockAP(e.end)}`)).join('')
     + dt.segments.filter(s => s.kind === 'prep').map(s => box(s.start, s.end, 'prep', 'Get ready', `${clockAP(s.start)} to ${clockAP(s.end)}`)).join('');
-  const lines = [{ at: time.target, label: `Everything done by ${clockAP(time.target)}`, cls: 'target', style: `border-color:${p.color};color:${p.color}` }];
+  const lines = [{ at: time.target, label: `Try to be done by ${clockAP(time.target)}`, cls: 'target', style: `border-color:${p.color};color:${p.color}` }];
   if (m.nowMin > R0 && m.nowMin < R1) lines.push({ at: m.nowMin, label: `Now ${clockAP(m.nowMin)}`, cls: 'now', style: '' });
   const aria = dt.events.map(e => `${e.title} ${clockAP(e.start)} to ${clockAP(e.end)}`).join('; ');
   return `
@@ -178,16 +178,17 @@ function planPhase(p, m, habits, today, plan, ui) {
   const room = m.cap;
   const warnings = planWarnings({ habits, picked: m.picked, today, layout, dt, time, options: m.options });
   const allMet = habits.length && habits.every(h => { const w = habitWeek(h, today); return !w.goal || w.count >= w.goal; });
-  const finish = layout.fit === 'over' ? `Some of it won’t fit before ${clockAP(time.target)}. See “Won’t fit today”.`
+  const finish = layout.fit === 'over' ? `Some of it won’t fit in your time today. See “Won’t fit today”.`
     : !layout.mins ? 'Nothing on your list yet.'
-    : layout.mins <= room ? `${fmtMins(room - layout.mins)} to spare` : `Over by ${fmtMins(layout.mins - room)}`;
+    : layout.fit === 'extra' ? `${fmtMins(Math.max(0, room - layout.mins))} to spare, but you’d go past ${clockAP(time.target)}`
+    : `${fmtMins(room - layout.mins)} to spare`;
   const finishCls = layout.fit === 'over' ? 'over' : layout.fit === 'extra' ? 'extra' : 'ok';
   const pct = Math.min(100, Math.round(layout.mins / Math.max(room, 1) * 100));
   return `
     <section class="card k-step" aria-labelledby="plan-h">
       <div style="flex:1;min-width:260px">
         <h2 id="plan-h">${planned ? 'Change my plan' : 'Step 1: Plan my day'}</h2>
-        <p class="note k-lede">Time for tasks today: ${esc(`${fmtMins(dt.limit)}, any time you like before ${clockAP(time.target)}`)}. Look at your day, pick your habits and chores, then start your list.</p>
+        <p class="note k-lede">Time for tasks today: ${esc(`${fmtMins(dt.limit)}, any time you like. Try to be done by ${clockAP(time.target)}`)}. Look at your day, pick your habits and chores, then start your list.</p>
       </div>
       ${star}
     </section>
@@ -196,7 +197,7 @@ function planPhase(p, m, habits, today, plan, ui) {
         <span class="note">${dt.events.length ? esc(dt.events.map(e => `${e.title} ${clockAP(e.start)} to ${clockAP(e.end)}`).join(', ')) : 'Nothing on the calendar for you'}</span></div>
       <div class="k-anytime-wrap"><div style="flex:1;min-width:280px">${calendar(p, m, today)}</div>
         <div class="k-anytime"><b>Any time today</b>
-          <span class="note">Fit these into your free time, before ${esc(clockAP(time.target))}.</span>
+          <span class="note">Fit these into your free time. Try to be done by ${esc(clockAP(time.target))}.</span>
           ${m.items.filter(i => !i.done && !layout.overflow.includes(i)).map(i => `<span class="k-chip ${i.mustDo ? 'high' : ''}">${esc(i.title)} · ${i.mins} min</span>`).join('') || '<span class="note">Nothing picked yet.</span>'}
         </div></div>
       ${layout.overflow.length ? `
@@ -298,9 +299,10 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
     text: fmtMins(m.bank), label: out ? 'TIME’S UP' : 'TIME BANK LEFT',
     sand: out ? '#9CA3AF' : m.cap <= 10 ? '#DC2626' : work > m.cap ? '#F59E0B' : '#E9A23B' };
   const shown = m.cap, allLeft = m.cap;
-  const sub = out ? `Task time is over for today. Anything left can wait.`
-    : `Use it any time today. It goes down as you tick things off. Everything done by ${clockAP(time.target)}`
-      + (m.bank > dt.free ? ` (only ${fmtMins(dt.free)} of free time left before then).` : '.');
+  const sub = out ? `Your time bank is used up. You can still do more for extra stars, or leave it for tomorrow.`
+    : m.nowMin >= time.target ? `It’s after ${clockAP(time.target)}, but you can still finish your list. It goes down as you tick things off.`
+    : `Use it any time today. It goes down as you tick things off. Try to be done by ${clockAP(time.target)}`
+      + (m.bank > dt.free ? ` (${fmtMins(dt.free)} of free time left before then).` : '.');
   let status;
   if (!work) status = ['All done!', 'good', 'Everything is done. Optional ones are for extra stars.'];
   else if (work <= shown - 10) status = ['On track', 'good', 'You have more time than work. Nice!'];

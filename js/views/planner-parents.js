@@ -111,7 +111,7 @@ function catchUpSection(kids, tasks, now) {
 
 const TIME_ROWS = [
   { k: 'from', label: 'School days from', step: 15, fmt: clockAP },
-  { k: 'target', label: 'Everything done by', step: 15, fmt: clockAP },
+  { k: 'target', label: 'Try to be done by', step: 15, fmt: clockAP },
   { k: 'buffer', label: 'Get ready before activities', step: 5, fmt: v => `${v} min` },
   { k: 'weekend', label: 'Weekend time bank', step: 15, fmt: fmtMins },
   { k: 'planBy', label: 'Plan the day by (for stars)', step: 15, fmt: clockAP },

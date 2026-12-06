@@ -147,7 +147,7 @@ export function dayTime({ today, events, personId, time, startAt = null }) {
   const from = Math.min(to, Math.max(dayFrom, Math.floor(startAt ?? dayFrom)));
   const segs = build(from, to);
   const limit = weekend ? t.weekend : freeIn(build(dayFrom, to));
-  const label = `${fmtMins(limit)}, done by ${clockAP(t.target)}`
+  const label = `${fmtMins(limit)}, try to be done by ${clockAP(t.target)}`
     + (!weekend && evs.length ? ` (${evs.map(e => `${e.title} ${clockAP(e.start)}`).join(', ')})` : '');
   return { weekend, events: evs, segments: segs, limit, free: freeIn(segs), from, to, label };
 }
@@ -320,17 +320,18 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
 }
 
 // Which open items fit today, in list order: items fit while their minutes
-// stay within `cap` (the time bank left, or the free time left before the
-// done-by time if that's less). The rest is `overflow` (moves to tomorrow when
-// the list is started), except High chores, which always stay.
-export function layoutDay(items, cap) {
+// stay within `cap` (the time bank left). The rest is `overflow` (moves to
+// tomorrow when the list is started), except High chores, which always stay.
+// 6:00 PM is a goal, not a cutoff: if the plan is more than the `free` time
+// left before it, fit is 'extra' (a gentle warning; they can keep going after).
+export function layoutDay(items, cap, free = Infinity) {
   const overflow = [];
   let used = 0;
   for (const i of items.filter(x => !x.done)) {
     if (i.level > 0 && used + i.mins > cap) { overflow.push(i); continue; }
     used += i.mins;
   }
-  return { overflow, fit: overflow.length ? 'over' : used > cap ? 'extra' : 'ok', mins: used };
+  return { overflow, fit: overflow.length ? 'over' : used > Math.min(cap, free) ? 'extra' : 'ok', mins: used };
 }
 
 // The plan's warnings before the list starts: habits that would miss their
@@ -356,10 +357,12 @@ export function planWarnings({ habits, picked, today, layout, dt, time, options 
     }
   }
   if (layout.overflow.length) {
-    out.push({ tone: 'blue', text: `Not everything fits before ${clockAP(time.target)}. ${layout.overflow.map(i => i.title).join(', ')} will move to tomorrow.` });
+    out.push({ tone: 'blue', text: `Not everything fits in your time today. ${layout.overflow.map(i => i.title).join(', ')} will move to tomorrow.` });
   }
   if (layout.fit === 'extra') {
-    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than the time you have left before ${clockAP(time.target)}.` });
+    out.push({ tone: 'amber', text: dt && dt.free <= 0
+      ? `It’s past ${clockAP(time.target)}. That’s OK, you can still do your list.`
+      : `Your plan is ${fmtMins(layout.mins)}, more than the free time you have before ${clockAP(time.target)}. That’s OK, you can keep going after, but try to be done by then.` });
   }
   return out;
 }
