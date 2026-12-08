@@ -161,10 +161,10 @@ function settingsSection({ kids, kid, settings, tasks, habits, people, events })
   }).join('');
   const items = kidItems(kid, tasks, habits, people).map(it => {
     const s = itemSettings(settings, it.key, it.kind, it.title);
-    const levels = it.kind === 'chore' ? `
+    const levels = `
       <div class="pp-levels" role="group" aria-label="Priority">
-        ${LEVELS.map((l, i) => `<button type="button" class="pp-level ${s.level === i ? 'on' : ''} lv${i}" data-action="planner-level" data-key="${esc(it.key)}" data-level="${i}" aria-pressed="${s.level === i}">${l.name}</button>`).join('')}
-      </div>` : '';
+        ${LEVELS.map((l, i) => it.kind === 'habit' && i === 0 ? '' : `<button type="button" class="pp-level ${s.level === i ? 'on' : ''} lv${i}" data-action="planner-level" data-key="${esc(it.key)}" data-level="${i}" aria-pressed="${s.level === i}">${l.name}</button>`).join('')}
+      </div>`;
     const escText = s.esc ? `Moves up to High after ${s.esc} ${s.esc === 1 ? 'day' : 'days'} not done` : 'Never moves up on its own';
     return `
       <div class="adjust claim-flex">
@@ -185,7 +185,7 @@ function settingsSection({ kids, kid, settings, tasks, habits, people, events })
       <div class="pp-week">${week}</div>
       <p class="note" style="font-size:14px">Activities count for a kid when the calendar event names them, or names no one.</p>
       <h3 style="font-size:16px">${esc(kid.name)}'s chores and habits</h3>
-      <p class="note" style="font-size:14px">${LEVELS.map(l => `${l.name}: ${l.note}`).join(' ')} Habits and chores the kid adds for today keep their level; habits count as Medium.</p>
+      <p class="note" style="font-size:14px">${LEVELS.map(l => `${l.name}: ${l.note}`).join(' ')} Habits and chores the kid adds for today keep their level. Habits are Medium unless set Low or Optional; Medium habits come before every chore.</p>
       ${items || '<p class="note">Nothing yet.</p>'}
     </section>`;
 }
