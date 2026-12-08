@@ -307,7 +307,7 @@ function workPhase(p, m, plan, today, now, log, openNotes) {
   if (!work) status = ['All done!', 'good', 'Everything is done. Optional ones are for extra stars.'];
   else if (work <= shown - 10) status = ['On track', 'good', 'You have more time than work. Nice!'];
   else if (work <= shown) status = ['Tight', 'tight', 'Just enough time. Keep going!'];
-  else status = ['Over the estimate', 'tight', 'More work than the time bank. That’s OK, the times are estimates. Do the High ones first.'];
+  else status = ['Over the estimate', 'tight', 'More work than the time bank. That’s OK, the times are estimates. Do your habits and High ones first.'];
   const workPct = Math.min(100, Math.round(work / Math.max(shown, 1) * 100));
 
   const first = items.filter(i => i.level <= 1);
