@@ -264,9 +264,10 @@ function daysMissed(t, now) {
   return 0;
 }
 
-// Everything on a kid's list today, in order: High chores (always on it,
-// including ones moved up after days not done), the chores and habits they
-// picked, and anything already done today. Each item has its level, minutes,
+// Everything on a kid's list today, in order: the habits they picked (always
+// first, above High chores), High chores (always on it, including ones moved
+// up after days not done), the chores they picked, and anything already done
+// today. Each item has its level, minutes,
 // why line and rank. Chores they could pick come back as `options`, and
 // items moved to tomorrow as `moved`.
 //   chores: tasks from taskView (late, ready again and due today), one copy each
@@ -309,7 +310,7 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
       : w.goal ? `Your pick · ${w.count} of ${w.goal} days this week` : 'Your pick · extra stars';
     items.push({
       kind: 'habit', key: habitKey(h), id: h.id, habit: h, title: h.name, pts: habitPoints(h),
-      done: doneToday, level: 1, mine: true, mins: s.mins, why, rank: [1, 1, h.order ?? 99]
+      done: doneToday, level: 1, mine: true, mins: s.mins, why, rank: [-1, 0, h.order ?? 99]
     });
   }
   const cmp = (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2] || a.title.localeCompare(b.title);
@@ -354,7 +355,7 @@ export function planWarnings({ habits, picked, today, layout, dt, time, options 
     }
   }
   if (layout.fit === 'over') {
-    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than your time bank. That’s OK, the times are only estimates. Do the High ones first.` });
+    out.push({ tone: 'amber', text: `Your plan is ${fmtMins(layout.mins)}, more than your time bank. That’s OK, the times are only estimates. Do your habits and High ones first.` });
   } else if (layout.fit === 'extra') {
     out.push({ tone: 'amber', text: dt && dt.free <= 0
       ? `It’s past ${clockAP(time.target)}. That’s OK, you can still do your list.`
