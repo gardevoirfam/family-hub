@@ -284,6 +284,15 @@ export const source = {
     }, onError);
   },
 
+  // Streak pauses (settings/streaks `pauses`: [{ from, to }]), set by the
+  // Claude task for school holidays. Missing doc means no pauses.
+  watchStreakPauses(cb, onError) {
+    return fs.onSnapshot(fs.doc(db, 'settings', 'streaks'), snap => {
+      const x = snap.exists() ? snap.data() : {};
+      cb(Array.isArray(x.pauses) ? x.pauses : []);
+    }, onError);
+  },
+
   // One day's Mochi rehab ticks (rehab/{YYYY-MM-DD}), as exercise id -> Date.
   watchRehab(day, cb, onError) {
     return fs.onSnapshot(fs.doc(db, 'rehab', day), snap => {

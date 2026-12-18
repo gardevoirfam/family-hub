@@ -98,14 +98,43 @@ function isLate(task, at) {
   return !!task.due && at > task.due;
 }
 
+// Streak pauses (settings/streaks, e.g. a school holiday): a list of
+// { from, to } days ("YYYY-MM-DD"; no `to` means still going). A week that
+// touches a pause never breaks a streak: if the goal is met it still adds a
+// week (and the bonus is still doubled), if not it is simply skipped.
+let streakPauses = [];
+export function setStreakPauses(list) {
+  streakPauses = (Array.isArray(list) ? list : [])
+    .filter(x => x && typeof x.from === 'string')
+    .map(x => ({ from: x.from, to: typeof x.to === 'string' && x.to ? x.to : '9999-12-31' }));
+}
+
+// Whether the Monday-to-Sunday week starting `monday` touches a pause.
+export function weekPaused(monday) {
+  if (!streakPauses.length) return false;
+  const first = dayKey(monday);
+  const last = dayKey(addDays(monday, 6));
+  return streakPauses.some(x => x.from <= last && x.to >= first);
+}
+
+// Whether the streak was alive coming into the week starting `monday`: the
+// nearest earlier week that isn't a missed paused week met its goal.
+function streakBefore(habit, monday) {
+  let m = addDays(monday, -7);
+  for (let i = 0; i < 60 && !goalMet(habit, m) && weekPaused(m); i++) m = addDays(m, -7);
+  return goalMet(habit, m);
+}
+
 // Weeks in a row (ending this week, or last week if this week's goal isn't
-// met yet) in which this habit met its weekly goal.
+// met yet) in which this habit met its weekly goal. Missed weeks during a
+// pause are skipped rather than ending the streak.
 export function habitStreak(habit, today = new Date()) {
   let monday = weekStart(today);
   if (!goalMet(habit, monday)) monday = addDays(monday, -7);
   let n = 0;
-  while (n < 520 && goalMet(habit, monday)) {
-    n++;
+  for (let i = 0; i < 520; i++) {
+    if (goalMet(habit, monday)) n++;
+    else if (!weekPaused(monday)) break;
     monday = addDays(monday, -7);
   }
   return n;
@@ -117,10 +146,11 @@ export function bestStreak(habits, today = new Date()) {
 }
 
 // The bonus for meeting the goal in the week starting `monday`: the habit's
-// bonus, doubled if it also met its goal the week before (4, 8, 8, ...).
+// bonus, doubled if it also met its goal the week before (4, 8, 8, ...),
+// looking past missed weeks during a pause.
 export function weekBonus(habit, monday) {
   const base = habitBonus(habit);
-  return base && goalMet(habit, addDays(monday, -7)) ? base * 2 : base;
+  return base && streakBefore(habit, monday) ? base * 2 : base;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

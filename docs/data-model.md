@@ -187,6 +187,8 @@ goes away, unless they are already ticked.
 ]
 ```
 
+`settings/streaks`: `pauses`, a list of `{ from, to }` days (`"YYYY-MM-DD"`, `to` optional = still going), for example a school holiday. Any Monday-to-Sunday week touching a pause never breaks a habit streak: if the goal is met it still adds a week and the bonus is still doubled; if not, the week is skipped.
+
 `settings/digest`: the weekly summary shown at the bottom of the home page, written
 by the Weekly Digest routine with `tools/hubtask.py digest set FILE`. The card is
 hidden when there are no sections.

@@ -9,7 +9,7 @@ import { plannerSettings, plannerKids, planWarnings, ESCALATE_STEPS, itemSetting
 import { renderRewards } from './views/rewards.js';
 import { renderRehab, paw } from './views/rehab.js';
 import { renderParents, claimDraft, lateTaskDraft } from './views/parents.js';
-import { taskChange, habitChange, claimChange, decideChange, approveClaimChange, maxUnits, rewardType, claimLabel, adjustChange, approveHabitChange, parentHabitDayChange, canParentSet, approveTaskChange, unlockStatus, taskPeople, taskState, opensAt, canTick, weekStart } from './points.js';
+import { taskChange, habitChange, claimChange, decideChange, approveClaimChange, maxUnits, rewardType, claimLabel, adjustChange, approveHabitChange, parentHabitDayChange, canParentSet, approveTaskChange, unlockStatus, taskPeople, taskState, opensAt, canTick, weekStart, setStreakPauses } from './points.js';
 import { hashPin } from './pin.js';
 import { loadWeather } from './weather.js';
 
@@ -161,6 +161,10 @@ function startListeners({ keepData = false } = {}) {
   }, onDataError));
   unsubs.push(source.watchPlanner(x => {
     state.planner = plannerSettings(x);
+    render();
+  }, onDataError));
+  unsubs.push(source.watchStreakPauses(list => {
+    setStreakPauses(list);
     render();
   }, onDataError));
   unsubs.push(source.watchParentSettings(settings => {
