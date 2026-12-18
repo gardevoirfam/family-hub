@@ -61,11 +61,12 @@ export function defaultMinutes(name, kind) {
 }
 
 // A chore's or habit's level (0 High ... 3 Optional), minutes, and how many
-// days not done before it moves up to High (0: never).
+// days not done before it moves up to High (0: never). Habits are Medium
+// unless a parent set them Low or Optional (never High: the kid picks habits).
 export function itemSettings(settings, key, kind, name) {
   const x = settings.items[key] || {};
   return {
-    level: kind === 'habit' ? 1 : Math.min(3, Math.max(0, int(x.level, 1))),
+    level: Math.min(3, Math.max(kind === 'habit' ? 1 : 0, int(x.level, 1))),
     mins: Math.max(5, int(x.mins, defaultMinutes(name, kind))),
     esc: kind === 'habit' ? 0 : Math.max(0, int(x.esc, 0))
   };
@@ -310,7 +311,10 @@ export function buildList({ person, people, chores, habits, picked, moved = [], 
       : w.goal ? `Your pick · ${w.count} of ${w.goal} days this week` : 'Your pick · extra stars';
     items.push({
       kind: 'habit', key: habitKey(h), id: h.id, habit: h, title: h.name, pts: habitPoints(h),
-      done: doneToday, level: 1, mine: true, mins: s.mins, why, rank: [-1, 0, h.order ?? 99]
+      // Medium habits rank above every chore; a Low or Optional habit ranks
+      // first among the items of its own level (and is locked like them).
+      done: doneToday, level: s.level, mine: true, mins: s.mins, why,
+      rank: s.level === 1 ? [-1, 0, h.order ?? 99] : [s.level, -1000, h.order ?? 99]
     });
   }
   const cmp = (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2] || a.title.localeCompare(b.title);
