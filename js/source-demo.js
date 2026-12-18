@@ -192,6 +192,7 @@ export const source = {
     return () => {};
   },
   watchDigest(cb) { cb(digest); return () => {}; },
+  watchStreakPauses(cb) { cb([]); return () => {}; },
   watchRehab(day, cb) { return watch(() => cb({ ...(rehab[day] || {}) })); },
   watchPlanner(cb) { return watch(() => cb(JSON.parse(JSON.stringify(planner)))); },
   watchPlan(personId, day, cb) { return watch(() => cb(plans[`${personId}_${day}`] ? { moved: [], planStars: 0, ...plans[`${personId}_${day}`] } : null)); },
